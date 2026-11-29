@@ -18,6 +18,37 @@ internal static class ProjectListRecoveryTests
     //CSJ,method=RunAsync,実行する（非同期）
     public static async Task RunAsync(string workRoot)
     {
+        await Program.RunNamedCaseAsync("Register current saved project and reopen the list", () =>
+            Program.WpfTestHost.RunAsync(async () =>
+            {
+                var root = Directory.CreateDirectory(Path.Combine(workRoot, "current-project")).FullName;
+                var list = Path.Combine(root, "projects.json");
+                var project = Path.Combine(root, "opened.ymmp");
+                await File.WriteAllTextAsync(project, "{}");
+                var logger = new FileLogger(Path.Combine(root, "test.log"));
+                var repo = new JsonProjectRepository(logger, list);
+                await repo.SaveAsync(await repo.LoadAsync());
+                var vm = new ProjectListViewModel(logger, repo);
+                await vm.InitializeAsync();
+                await vm.AddCurrentProjectAsync(null);
+                if (vm.Projects.Count != 0 || !vm.ProjectListPublicationStatus.Contains("保存してください"))
+                    throw new InvalidOperationException("An unsaved current project was not handled.");
+
+                await vm.AddCurrentProjectAsync(project);
+                var reopened = new ProjectListViewModel(logger, new JsonProjectRepository(logger, list));
+                await reopened.InitializeAsync();
+                if (vm.HasUnsavedProjectList || reopened.Projects.Single().FullPath != project ||
+                    await File.ReadAllTextAsync(project) != "{}")
+                    throw new InvalidOperationException("The current project did not persist safely.");
+
+                var before = await File.ReadAllBytesAsync(list);
+                await reopened.AddCurrentProjectAsync(project);
+                var after = await File.ReadAllBytesAsync(list);
+                if (reopened.Projects.Count != 1 || reopened.SelectedProject?.FullPath != project ||
+                    !before.SequenceEqual(after))
+                    throw new InvalidOperationException("Registering the current project twice changed the saved list.");
+                return true;
+            }));
         await Program.RunNamedCaseAsync("R32 legacy metadata bytes remain pinned throughout the explicit association", async () =>
         {
             var root = Directory.CreateDirectory(Path.Combine(workRoot, "legacy-association")).FullName;
@@ -77,6 +108,9 @@ internal static class ProjectListRecoveryTests
             if (dialogs == 0 || vm.Projects.Count != 1 || !before.SequenceEqual(afterFailure) ) throw new Exception("failure notification or preservation not observed");
             fail = false;
             if (!vm.HasUnsavedProjectList || !vm.RetryProjectListSaveCommand.CanExecute(null)) throw new Exception("pending state missing");
+            await vm.AddCurrentProjectAsync(project);
+            if (!vm.ProjectListPublicationStatus.Contains("まだ一覧に保存されていません"))
+                throw new Exception("A pending current project was reported as saved.");
             await vm.AddProjectsAsync([project]);
             if (calls != 1 || vm.Projects.Count != 1) throw new Exception("duplicate add unexpectedly changed state");
             await vm.RetryProjectListSaveAsync();
@@ -422,6 +456,39 @@ internal static class ProjectListRecoveryTests
             Console.WriteLine("R1-A2 independent WPF: add/remove/registration/cancellation and save-only retry passed.");
             Console.WriteLine("R1-A2 isolated original SHA-256 before/after failed add: " + Convert.ToHexString(before) + " / " + Convert.ToHexString(afterFailure));
             Console.WriteLine("R1-A2 independent WPF: invalid, empty and locked load protection passed.");
+            await Program.RunNamedCaseAsync("Project manager tabs share the selected project", async () =>
+            {
+                var tabVm = new ProjectListViewModel(logger, initialRepo);
+                var item = Entry(project);
+                tabVm.Projects.Add(item);
+                var view = new YMMProjectManager.Presentation.Views.ProjectListView { DataContext = tabVm };
+                var tabs = ((System.Windows.Controls.DockPanel)view.Content).Children
+                    .OfType<System.Windows.Controls.TabControl>().Single();
+                var pages = tabs.Items.Cast<System.Windows.Controls.TabItem>().ToArray();
+
+                view.Measure(new System.Windows.Size(320, 240));
+                view.Arrange(new System.Windows.Rect(0, 0, 320, 240));
+                await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                if (!pages.Select(page => page.Header).SequenceEqual(new[] { "プロジェクトリスト", "Git", "同梱" }) ||
+                    tabs.SelectedIndex != 0)
+                    throw new InvalidOperationException("The project list, Git and packaging tabs must appear in order.");
+
+                var list = ((System.Windows.Controls.DockPanel)pages[0].Content).Children
+                    .OfType<System.Windows.Controls.ListBox>().Single();
+                if (list.ActualHeight <= 0)
+                    throw new InvalidOperationException("Project list must remain visible at the minimum window size.");
+                list.SelectedItem = item;
+                foreach (var index in new[] { 1, 2, 0 })
+                {
+                    tabs.SelectedIndex = index;
+                    view.UpdateLayout();
+                    await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                    if (!ReferenceEquals(tabVm.SelectedProject, item))
+                        throw new InvalidOperationException("Switching tabs must keep the selected project.");
+                }
+                if (!ReferenceEquals(list.SelectedItem, item))
+                    throw new InvalidOperationException("Returning to the project list must restore its selection.");
+            });
             return true;
         });
     }

@@ -55,6 +55,7 @@ public sealed partial class ProjectListViewModel
 
     private static async Task<(GitRepository Repository, string Root)?> LocateProjectGitRootAsync(ProjectEntry project, CancellationToken token)
     {
+        if (!GitRepository.IsYmmpPath(project.FullPath)) return null;
         //CSJ,variable=directory,ディレクトリ
         var directory = Path.GetDirectoryName(Path.GetFullPath(project.FullPath));
         if (directory is null || !Directory.Exists(directory)) return null;
@@ -71,6 +72,6 @@ public sealed partial class ProjectListViewModel
         var relative = Path.GetRelativePath(root, directory);
         if (Path.IsPathFullyQualified(relative) || relative == ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
             return null;
-        return (new GitRepository(root), root);
+        return (new GitRepository(root) { RequireYmmpOnlyCommit = true }, root);
     }
 }

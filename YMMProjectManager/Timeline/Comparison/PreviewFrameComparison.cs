@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace YMMProjectManager.Application.PreviewComparison;
 
 //CSJ,enum=PreviewPixelFormat,プレビュー画素形式
@@ -101,9 +103,10 @@ internal static class PreviewFrameComparison
     }
 
     //CSJ,method=ComparePixels,画素列を比較する
-    private static PreviewImageMetrics ComparePixels(
+    internal static PreviewImageMetrics ComparePixels(
         //CSJ,parameter=width,幅
-        int width, int height, ReadOnlySpan<byte> a, ReadOnlySpan<byte> b, CancellationToken cancellationToken)
+        int width, int height, ReadOnlySpan<byte> a, ReadOnlySpan<byte> b, CancellationToken cancellationToken,
+        Span<byte> differenceMask = default, bool ignoreTransparentRgb = false)
     {
         long sum = 0;
         //CSJ,variable=maximum,最大
@@ -114,12 +117,23 @@ internal static class PreviewFrameComparison
         for (int offset = 0; offset < a.Length; offset += ChannelsPerPixel)
         {
             if (offset % (PixelsPerCancellationCheck * ChannelsPerPixel) == 0)
+            {
                 cancellationToken.ThrowIfCancellationRequested();
+                int length = Math.Min(PixelsPerCancellationCheck * ChannelsPerPixel, a.Length - offset);
+                if (a.Slice(offset, length).SequenceEqual(b.Slice(offset, length)))
+                {
+                    if (!differenceMask.IsEmpty)
+                        MemoryMarshal.Cast<byte, uint>(differenceMask.Slice(offset, length)).Fill(0xff181818);
+                    offset += length - ChannelsPerPixel;
+                    continue;
+                }
+            }
 
             //CSJ,variable=pixelMaximum,画素最大
             int pixelMaximum = 0;
             //CSJ,variable=channel,チャンネル
-            for (int channel = 0; channel < ChannelsPerPixel; channel++)
+            int firstChannel = ignoreTransparentRgb && a[offset + 3] == 0 && b[offset + 3] == 0 ? 3 : 0;
+            for (int channel = firstChannel; channel < ChannelsPerPixel; channel++)
             {
                 int difference = Math.Abs(a[offset + channel] - b[offset + channel]);
                 sum += difference;
@@ -129,6 +143,14 @@ internal static class PreviewFrameComparison
             maximum = Math.Max(maximum, pixelMaximum);
             if (pixelMaximum != 0)
                 changedPixels++;
+
+            if (!differenceMask.IsEmpty)
+            {
+                differenceMask[offset] = pixelMaximum == 0 ? (byte)24 : (byte)255;
+                differenceMask[offset + 1] = 24;
+                differenceMask[offset + 2] = pixelMaximum == 0 ? (byte)24 : (byte)255;
+                differenceMask[offset + 3] = 255;
+            }
         }
 
         cancellationToken.ThrowIfCancellationRequested();

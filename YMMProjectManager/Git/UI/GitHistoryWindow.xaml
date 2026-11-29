@@ -1,0 +1,34 @@
+<Window x:Class="YMMProjectManager.Presentation.Views.GitHistoryWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="プロジェクトのコミット履歴" Width="880" Height="480"
+        MinWidth="420" MinHeight="260" WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+    <DockPanel Margin="12">
+        <TextBlock x:Name="RepositoryPath" DockPanel.Dock="Top" Margin="0,0,0,6" TextWrapping="Wrap" />
+        <TextBlock x:Name="HistorySummary" DockPanel.Dock="Top" Margin="0,0,0,8" TextWrapping="Wrap" />
+        <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+            <Button x:Name="CompareRevisionButton" Content="選択したコミットと比較…" HorizontalAlignment="Left"
+                    Padding="8,3" Margin="0,0,0,6" Click="OnCompareRevisionClick" IsEnabled="False" />
+            <TextBox IsReadOnly="True" TextWrapping="Wrap"
+                     AutomationProperties.Name="選択したコミットの完全なID"
+                     Text="{Binding SelectedItem.Hash, ElementName=Commits, Mode=OneWay, TargetNullValue=''}" />
+        </StackPanel>
+        <DataGrid x:Name="Commits" AutoGenerateColumns="False" IsReadOnly="True"
+                  CanUserAddRows="False" SelectionMode="Single" HeadersVisibility="Column" SelectionChanged="OnCommitSelected"
+                  AutomationProperties.Name="プロジェクトのコミット履歴">
+            <DataGrid.Columns>
+                <DataGridTextColumn Header="メッセージ" Binding="{Binding Subject}" Width="*" MinWidth="160">
+                    <DataGridTextColumn.ElementStyle>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="TextWrapping" Value="Wrap" />
+                            <Setter Property="Margin" Value="4,2" />
+                        </Style>
+                    </DataGridTextColumn.ElementStyle>
+                </DataGridTextColumn>
+                <DataGridTextColumn Header="日時" Binding="{Binding Date}" Width="170" />
+                <DataGridTextColumn Header="作成者" Binding="{Binding Author}" Width="120" />
+                <DataGridTextColumn Header="コミットID" Binding="{Binding ShortHash}" Width="110" />
+            </DataGrid.Columns>
+        </DataGrid>
+    </DockPanel>
+</Window>

@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:automation="clr-namespace:System.Windows.Automation;assembly=PresentationCore"
         Title="プロジェクト比較" Width="900" Height="720" MinWidth="625" MinHeight="650"
-        WindowStartupLocation="CenterOwner" Closed="OnClosed">
+        WindowStartupLocation="CenterOwner" Topmost="{Binding IsChecked, ElementName=KeepInFront}" Closed="OnClosed">
     <Grid Margin="16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -14,7 +14,7 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
-        <Grid Grid.Row="0" Margin="0,0,0,5">
+        <Grid x:Name="OriginalFileInput" Grid.Row="0" Margin="0,0,0,5">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
@@ -25,7 +25,7 @@
                      automation:AutomationProperties.Name="選択した元プロジェクト" />
             <Button Grid.Column="2" Content="元PFを選択…" Click="OnSelectOriginalClick" Padding="10,2" Margin="8,0,0,0" />
         </Grid>
-        <Grid Grid.Row="1" Margin="0,0,0,12">
+        <Grid x:Name="CurrentFileInput" Grid.Row="1" Margin="0,0,0,12">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
@@ -36,13 +36,27 @@
                      automation:AutomationProperties.Name="選択した現プロジェクト" />
             <Button Grid.Column="2" Content="現PFを選択…" Click="OnSelectCurrentClick" Padding="10,2" Margin="8,0,0,0" />
         </Grid>
-        <Grid Grid.Row="2" Margin="0,0,0,8">
+        <Grid x:Name="SceneInputs" Grid.Row="0" Grid.RowSpan="2" Visibility="Collapsed" Margin="0,0,0,12">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="12" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-            <GroupBox Header="元プロジェクトのプレビュー">
+            <StackPanel>
+                <Label Content="元のScene" Target="{Binding ElementName=OriginalScenePicker}" />
+                <DockPanel>
+                    <Button x:Name="ImportComparisonScenesButton" DockPanel.Dock="Right" Content="比較元YMMPを取り込む…"
+                            Padding="8,2" Margin="6,0,0,0" Click="OnImportScenesClick" />
+                    <ComboBox x:Name="OriginalScenePicker" DisplayMemberPath="Label" SelectionChanged="OnOriginalSceneChanged" />
+                </DockPanel>
+            </StackPanel>
+            <StackPanel Grid.Column="2">
+                <Label Content="現のScene" Target="{Binding ElementName=CurrentScenePicker}" />
+                <ComboBox x:Name="CurrentScenePicker" DisplayMemberPath="Label" SelectionChanged="OnCurrentSceneChanged" />
+            </StackPanel>
+        </Grid>
+        <UniformGrid Grid.Row="2" Columns="3" Margin="0,0,0,8">
+            <GroupBox Header="元のプレビュー" Margin="0,0,4,0">
                 <DockPanel Margin="4">
                     <TextBlock Text="{Binding OriginalTimeLabel}" DockPanel.Dock="Bottom" Margin="0,4,0,0" />
                     <Border Background="{DynamicResource {x:Static SystemColors.ControlBrushKey}}">
@@ -50,7 +64,7 @@
                     </Border>
                 </DockPanel>
             </GroupBox>
-            <GroupBox Grid.Column="2" Header="現プロジェクトのプレビュー">
+            <GroupBox Header="現のプレビュー" Margin="4,0">
                 <DockPanel Margin="4">
                     <TextBlock Text="{Binding CurrentTimeLabel}" DockPanel.Dock="Bottom" Margin="0,4,0,0" />
                     <Border Background="{DynamicResource {x:Static SystemColors.ControlBrushKey}}">
@@ -58,16 +72,56 @@
                     </Border>
                 </DockPanel>
             </GroupBox>
-        </Grid>
+            <GroupBox Header="差分（マゼンタが変更箇所）" Margin="4,0,0,0">
+                <DockPanel Margin="4">
+                    <TextBlock x:Name="DifferenceStatusText" Text="{Binding DifferenceStatus}" DockPanel.Dock="Bottom"
+                               TextWrapping="Wrap" Margin="0,4,0,0" />
+                    <CheckBox x:Name="DifferenceActualSize" Content="差分を実寸で表示" DockPanel.Dock="Bottom" Margin="0,4,0,0" />
+                    <ScrollViewer Background="{DynamicResource {x:Static SystemColors.ControlBrushKey}}">
+                        <ScrollViewer.Style>
+                            <Style TargetType="ScrollViewer">
+                                <Setter Property="HorizontalScrollBarVisibility" Value="Disabled" />
+                                <Setter Property="VerticalScrollBarVisibility" Value="Disabled" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsChecked, ElementName=DifferenceActualSize}" Value="True">
+                                        <Setter Property="HorizontalScrollBarVisibility" Value="Auto" />
+                                        <Setter Property="VerticalScrollBarVisibility" Value="Auto" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </ScrollViewer.Style>
+                        <Image x:Name="DifferencePreview" Source="{Binding DifferenceImage}"
+                               RenderOptions.BitmapScalingMode="NearestNeighbor">
+                            <Image.Style>
+                                <Style TargetType="Image">
+                                    <Setter Property="Stretch" Value="Uniform" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsChecked, ElementName=DifferenceActualSize}" Value="True">
+                                            <Setter Property="Stretch" Value="None" />
+                                            <Setter Property="HorizontalAlignment" Value="Left" />
+                                            <Setter Property="VerticalAlignment" Value="Top" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Image.Style>
+                        </Image>
+                    </ScrollViewer>
+                </DockPanel>
+            </GroupBox>
+        </UniformGrid>
         <StackPanel Grid.Row="3" Margin="0,0,0,8">
             <TextBlock x:Name="DisconnectedNotice" TextWrapping="Wrap"
-                       Text="実YMM4の描画は未接続です。プロジェクトを選び、表示予定時刻とオフセットを確認できます。" />
-            <Slider x:Name="CommonSeekBar" Minimum="0" Maximum="60" SmallChange="0.04" LargeChange="1"
+                       Text="Sceneの比較には、YMM4で同じプロジェクト内に2つ以上のSceneを用意してから比較画面を開いてください。書き出したPNGも比較できます。" />
+            <Border x:Name="TimelineRulerHost" Height="60" Margin="0,4,0,0" ClipToBounds="True" />
+            <Slider x:Name="CommonSeekBar" Minimum="0" Maximum="60" SmallChange="0.04" LargeChange="1" Margin="44,0,8,0"
                     ValueChanged="OnCommonSeekChanged" automation:AutomationProperties.Name="共通シークバー" />
             <WrapPanel>
                 <Label Content="比較時刻" Target="{Binding ElementName=CommonTimeInput}" Padding="0,3,6,0" />
                 <TextBox x:Name="CommonTimeInput" Text="00:00:00" Width="145" Margin="0,0,5,0" />
                 <Button x:Name="ApplyTimeButton" Content="時刻へ移動" Click="OnApplyTimeClick" Padding="7,2" />
+                <CheckBox x:Name="LinkSceneSeeks" Content="YMM4のシークに追従" Margin="12,0,0,0"
+                          VerticalAlignment="Center" Visibility="Collapsed"
+                          Checked="OnLinkSceneSeeksChanged" Unchecked="OnLinkSceneSeeksChanged" />
                 <TextBlock Text="{Binding CommonTimeLabel, StringFormat=現在の比較時刻 {0}}" Margin="12,3,0,0" />
                 <TextBlock Text="{Binding EffectiveOffsetLabel, StringFormat=適用中のオフセット {0}}" Margin="12,3,0,0" />
             </WrapPanel>
@@ -104,12 +158,15 @@
             <TextBlock Text="{Binding PreviewStatus}" TextWrapping="Wrap" />
         </StackPanel>
         <WrapPanel Grid.Row="6" HorizontalAlignment="Right">
+            <Button x:Name="OpenImageComparisonButton" Content="書き出した画像を比較…" Click="OnOpenImageComparisonClick"
+                    Padding="8,3" Margin="0,0,8,0" />
             <Button Content="設定を読み込む…" Click="OnLoadTimingClick" Padding="8,3" Margin="0,0,5,0" />
             <Button Content="設定を別名保存…" Click="OnSaveTimingClick" Padding="8,3" Margin="0,0,12,0" />
             <Button x:Name="RefreshPreviewButton" Content="プレビューを更新" Click="OnRefreshPreviewClick" IsEnabled="False"
                     Padding="8,3" Margin="0,0,5,0" />
             <Button x:Name="CancelPreviewButton" Content="中止" Click="OnCancelClick" Padding="8,3" Margin="0,0,5,0" />
-            <Button Content="閉じる" IsCancel="True" Padding="8,3" />
+            <CheckBox x:Name="KeepInFront" Content="常に手前に表示" IsChecked="True" Margin="4,0,12,0" VerticalAlignment="Center" />
+            <Button Content="閉じる" Click="OnCloseClick" Padding="8,3" />
         </WrapPanel>
     </Grid>
 </Window>

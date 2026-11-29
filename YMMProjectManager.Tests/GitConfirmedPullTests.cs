@@ -21,6 +21,16 @@ internal static class GitConfirmedPullTests
         await Program.RunNamedCaseAsync("Confirmed Pull verifies native failure while the branch ref is held", () => RefSharingFailureAsync(workRoot));
         await Program.RunNamedCaseAsync("Confirmed Pull rejects unsupported worktrees and inaccessible configuration", () => UnsupportedStateAsync(workRoot));
         await Program.RunNamedCaseAsync("Confirmed Pull preparation timeout preserves the checkout", () => DeadlineAsync(workRoot));
+        await Program.RunNamedCaseAsync("Project Git Pull updates non-YMMP files with the commit policy active", async () =>
+        {
+            var fixture = await CreateAsync(workRoot, "ymmp");
+            var target = await ApproveAsync(fixture);
+            var scoped = new GitRepository(fixture.Local) { RequireYmmpOnlyCommit = true };
+            var result = await scoped.PullTrustedAsync(target);
+            Check(result.Success, "Project Pull rejected ordinary non-project files: " + result.Failure);
+            await VerifyUpdatedAsync(fixture);
+            Check(!GitPullOperationJournal.Exists(fixture.Local), "verified Pull left a pending operation");
+        });
     }
 
     private const string Incoming = "素材.txt";

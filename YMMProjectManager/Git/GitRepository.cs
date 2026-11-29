@@ -25,6 +25,14 @@ public sealed partial class GitRepository
     internal Action? BeforePullInspectionRecheck { get; set; }
     //CSJ,property=RemoteTimeout,リモートタイムアウト
     internal TimeSpan RemoteTimeout { get; init; } = Timeout;
+    internal bool RequireYmmpOnlyCommit { get; init; }
+
+    internal static bool IsYmmpPath(string path) =>
+        string.Equals(Path.GetExtension(path), ".ymmp", StringComparison.OrdinalIgnoreCase);
+
+    internal Task<GitResult> ListProjectFilesAsync(CancellationToken token) =>
+        RunAsync(["ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", ":(icase,glob)**/*.ymmp"], token,
+            outputLimit: 1024 * 1024);
 
     public GitRepository(string directory)
     {
@@ -41,7 +49,13 @@ public sealed partial class GitRepository
     //CSJ,method=StatusAsync,状態（非同期）
     public Task<GitResult> StatusAsync(CancellationToken token = default) => RunAsync(["--no-optional-locks", "status", "--porcelain=v1", "-z"], token);
     //CSJ,method=HistoryAsync,履歴（非同期）
-    public Task<GitResult> HistoryAsync(CancellationToken token = default) => RunAsync(["log", "-n", "100", "--encoding=UTF-8", "--format=%H%x00%an%x00%aI%x00%s"], token);
+    public Task<GitResult> HistoryAsync(CancellationToken token = default) =>
+        RunAsync(["log", "-n", "100", "--encoding=UTF-8", "--format=%H%x00%an%x00%aI%x00%s"], token,
+            outputLimit: 1024 * 1024);
+
+    internal Task<GitResult> ProjectHistoryAsync(CancellationToken token) =>
+        RunAsync(["log", "-n", "100", "-z", "--encoding=UTF-8", "--format=%H%x00%an%x00%aI%x00%s", "--", ":(icase,glob)**/*.ymmp"], token,
+            outputLimit: 1024 * 1024);
     //CSJ,method=BranchesAsync,ブランチ一覧（非同期）
     public Task<GitResult> BranchesAsync(CancellationToken token = default) => RunAsync(["branch", "--list", "--no-color"], token);
     //CSJ,method=OriginAsync,originのURLを取得する（非同期）

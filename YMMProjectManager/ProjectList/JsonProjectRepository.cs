@@ -522,7 +522,7 @@ public sealed class JsonProjectRepository : IProjectRepository
             if (!verifiedOriginal)
                 throw new ProjectListConflictException();
             token.ThrowIfCancellationRequested();
-            ProjectListReplacement.VerifyCompatibleFileMetadata(parked, candidate, parkedPath);
+            ProjectListReplacement.VerifyCompatibleFileMetadata(parked, candidate, parkedPath, allowMatchingInheritedResourcePolicy: true);
             File.SetCreationTimeUtc(candidate.SafeFileHandle, File.GetCreationTimeUtc(parked.SafeFileHandle));
             token.ThrowIfCancellationRequested();
             try { OwnedFilePublication.RenameOpenedPath(candidate.SafeFileHandle, jsonPath); }
@@ -619,7 +619,8 @@ public sealed class JsonProjectRepository : IProjectRepository
             {
                 if ((aclBaseline is null) != (baseline.Sha256 is null))
                     throw new ProjectListConflictException();
-                if (aclBaseline is not null) ProjectListReplacement.VerifyCompatibleFileMetadata(aclBaseline, candidate, jsonPath);
+                if (aclBaseline is not null)
+                    ProjectListReplacement.VerifyCompatibleFileMetadata(aclBaseline, candidate, jsonPath, allowMatchingInheritedResourcePolicy: true);
                 await writeTemporaryFile(candidate, bytes, cancellationToken).ConfigureAwait(false);
                 await candidate.FlushAsync(cancellationToken).ConfigureAwait(false);
                 candidate.Flush(flushToDisk: true);

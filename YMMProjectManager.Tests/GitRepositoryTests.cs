@@ -97,6 +97,114 @@ internal static class GitRepositoryTests
         await Program.RunNamedCaseAsync("GitHub scope and helper isolation preserve auth, permission and cancellation categories", () => VerifyGitHubProfileAsync(workRoot));
         await Program.RunNamedCaseAsync("GitHub access requires the same repository and exact locked origin as the approval", () => VerifyGitHubAccessApprovalAsync(workRoot));
         await Program.RunNamedCaseAsync("Stage validates the exact proposed tree before publishing the index", () => VerifyGuardedIndexAsync(workRoot));
+        await Program.RunNamedCaseAsync("Project Git limits commits to YMMP and pushes safe mixed history", () => VerifyProjectFileScopeAsync(workRoot));
+        await Program.RunNamedCaseAsync("Project Git reads a committed YMMP without changing the checkout", () => VerifyHistoricalProjectAsync(workRoot));
+    }
+
+    private static async Task VerifyHistoricalProjectAsync(string workRoot)
+    {
+        var root = await MakeCommitFixtureAsync(workRoot, "git-revision");
+        var git = new GitRepository(root);
+        var subfolder = Directory.CreateDirectory(Path.Combine(root, "元の素材")).FullName;
+        var path = Path.Combine(subfolder, "比較.ymmp");
+        const string committed = """{"Name":"履歴のプロジェクト"}""";
+        await File.WriteAllTextAsync(path, committed);
+        await CommandAsync(root, "add", "--", "元の素材/比較.ymmp");
+        await CommandAsync(root, "commit", "-m", "project for comparison");
+        var revision = (await CommandAsync(root, "rev-parse", "HEAD")).Trim();
+        using var lease = GitRepositoryLease.TryOpen(root) ?? throw new InvalidOperationException("Missing repository identity.");
+        await File.WriteAllTextAsync(path, """{"Name":"編集中の版"}""");
+        var checkout = await CommandAsync(root, "status", "--porcelain");
+        var gitIndex = Path.Combine(root, ".git", "index");
+        var before = await File.ReadAllBytesAsync(gitIndex);
+        Require(await git.ReadProjectRevisionAsync(path, revision, lease.Identity, 1024, CancellationToken.None) == committed,
+            "The snapshot did not return the exact committed contents.");
+        var after = await File.ReadAllBytesAsync(gitIndex);
+        Require(before.SequenceEqual(after) && checkout == await CommandAsync(root, "status", "--porcelain") &&
+            revision == (await CommandAsync(root, "rev-parse", "HEAD")).Trim(), "Reading the snapshot changed Git state.");
+
+        try
+        {
+            await git.ReadProjectRevisionAsync(Path.Combine(root, "比較.ymmp"), revision, lease.Identity, 1024, CancellationToken.None);
+            throw new Exception("A missing path was resolved by filename alone.");
+        }
+        catch (InvalidDataException) { }
+        try
+        {
+            await git.ReadProjectRevisionAsync(path, revision, lease.Identity, 5, CancellationToken.None);
+            throw new Exception("A file above the read limit was accepted.");
+        }
+        catch (InvalidDataException) { }
+    }
+
+    private static async Task VerifyProjectFileScopeAsync(string workRoot)
+    {
+        var root = await MakeCommitFixtureAsync(workRoot, "git-y");
+        var git = new GitRepository(root) { RequireYmmpOnlyCommit = true };
+        var folder = Path.Combine(root, "編集");
+        Directory.CreateDirectory(folder);
+        await File.WriteAllTextAsync(Path.Combine(folder, "scene.YMMP"), "{}");
+        await File.WriteAllTextAsync(Path.Combine(root, "root.ymmp"), "{}");
+        await File.WriteAllTextAsync(Path.Combine(root, "keep.txt"), "edited");
+        var listing = await git.ListProjectFilesAsync(CancellationToken.None);
+        Require(listing.Success, "project tree listing failed");
+        await Program.WpfTestHost.RunAsync(() =>
+        {
+            var window = new YMMProjectManager.Presentation.Views.GitProjectTreeWindow(root, listing.StandardOutput);
+            try
+            {
+                var tree = (System.Windows.Controls.TreeView)window.FindName("ProjectTree");
+                var nodes = tree.Items.Cast<YMMProjectManager.Presentation.Views.GitProjectTreeWindow.Node>().ToArray();
+                Require(nodes.Select(node => node.Name).SequenceEqual(["root.ymmp", "編集"]) &&
+                    nodes[1].Children.Single().Name == "scene.YMMP", "tree hierarchy or extension filtering");
+                return Task.FromResult(true);
+            }
+            finally { window.Close(); }
+        });
+
+        var index = Path.Combine(root, ".git", "index");
+        Require((await git.StageAsync(["編集/scene.YMMP", "keep.txt"])).Success, "explicit mixed stage");
+        var before = await File.ReadAllBytesAsync(index);
+        var tip = await CommandAsync(root, "rev-parse", "HEAD");
+        Require((await git.InspectCommitAsync()).Failure == GitFailure.ProjectFileOnly, "mixed staged inspection");
+        Require((await git.CommitAsync("mixed staged commit")).Failure == GitFailure.ProjectFileOnly, "mixed staged commit");
+        var after = await File.ReadAllBytesAsync(index);
+        Require(before.SequenceEqual(after) && tip == await CommandAsync(root, "rev-parse", "HEAD"), "rejected commit changed index or branch");
+        Require((await git.UnstageAsync(["keep.txt"])).Success, "non-project unstage");
+        Require((await git.CommitAsync("project only")).Success, "project-only commit");
+        Require(await File.ReadAllTextAsync(Path.Combine(root, "keep.txt")) == "edited", "commit lost the unstaged change");
+        var history = await git.ProjectHistoryAsync(CancellationToken.None);
+        Require(history.Success, "project history failed");
+        await Program.WpfTestHost.RunAsync(() =>
+        {
+            var window = new YMMProjectManager.Presentation.Views.GitHistoryWindow(root, history.StandardOutput);
+            try
+            {
+                var grid = (System.Windows.Controls.DataGrid)window.FindName("Commits");
+                var commit = grid.Items.Cast<YMMProjectManager.Presentation.Views.GitHistoryWindow.Entry>().Single();
+                Require(commit.Subject == "project only" && commit.ShortHash.Length == 10 &&
+                    !string.IsNullOrWhiteSpace(commit.Author) && !string.IsNullOrWhiteSpace(commit.Date), "project commit columns or history scope");
+                return Task.FromResult(true);
+            }
+            finally { window.Close(); }
+        });
+
+        var remote = Path.Combine(workRoot, "git-y-bare");
+        Directory.CreateDirectory(remote);
+        await CommandAsync(remote, "init", "--bare");
+        await CommandAsync(root, "remote", "add", "origin", remote);
+        var pushed = await git.PushAsync();
+        Require(pushed.Success, $"mixed history Push failed: {pushed.Failure} {pushed.StandardError}");
+        var branch = (await CommandAsync(root, "symbolic-ref", "HEAD")).Trim();
+        var published = await CommandAsync(root, "rev-parse", "HEAD");
+        Require(published == await CommandAsync(remote, "rev-parse", branch) &&
+            (await CommandAsync(remote, "show", branch + ":keep.txt")).Trim() == "original", "Push did not preserve and publish the mixed history");
+
+        await File.WriteAllTextAsync(Path.Combine(root, "private.ymmpx"), "synthetic non-public fixture");
+        await CommandAsync(root, "add", "--", "private.ymmpx");
+        await CommandAsync(root, "commit", "-m", "unsafe history created outside the app");
+        Require((await git.PushAsync()).Failure == GitFailure.MediaPublication &&
+            published == await CommandAsync(remote, "rev-parse", branch), "Push allowed a blocked package into the remote");
     }
 
     private static async Task VerifyGuardedIndexAsync(string workRoot)

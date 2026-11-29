@@ -17,7 +17,7 @@ public sealed partial class ProjectListViewModel
 
     //CSJ,property=GitRemoteOperationsHelp,Gitリモート操作のヘルプ
     public string GitRemoteOperationsHelp =>
-        "Clone・Fetch・Push は操作ごとに信頼を確認します。Pull は接続の承認と更新先の確認が必要です。";
+        "アプリでのコミットは .ymmp の変更だけが対象です。Pull・Push はほかの形式も扱います。Push前には素材・非公開データの混入を検査します。";
 
     //CSJ,record=PullApprovalDetails,プル承認詳細
     internal sealed record PullApprovalDetails(string RepositoryRoot, string BranchRef, string RemoteName,

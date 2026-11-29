@@ -1,0 +1,18 @@
+<Window x:Class="YMMProjectManager.Presentation.Views.GitProjectTreeWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Git プロジェクトツリー" Width="520" Height="480" MinWidth="300" MinHeight="220"
+        WindowStartupLocation="CenterOwner">
+    <DockPanel Margin="12">
+        <TextBlock x:Name="RepositoryPath" DockPanel.Dock="Top" Margin="0,0,0,8"
+                   TextWrapping="Wrap" />
+        <TextBlock x:Name="EmptyMessage" Text=".ymmp ファイルが見つかりません。" Visibility="Collapsed" />
+        <TreeView x:Name="ProjectTree" AutomationProperties.Name="Git プロジェクトツリー">
+            <TreeView.ItemTemplate>
+                <HierarchicalDataTemplate ItemsSource="{Binding Children}">
+                    <TextBlock Text="{Binding Name}" />
+                </HierarchicalDataTemplate>
+            </TreeView.ItemTemplate>
+        </TreeView>
+    </DockPanel>
+</Window>

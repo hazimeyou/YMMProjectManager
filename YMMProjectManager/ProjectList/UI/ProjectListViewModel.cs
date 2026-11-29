@@ -154,6 +154,7 @@ public sealed partial class ProjectListViewModel : ViewModelBase, ITimelineToolV
     public ICommand ExportRecoveryScreenCommand { get; }
     //CSJ,property=AddCommand,追加コマンド
     public ICommand AddCommand { get; }
+    public ICommand AddCurrentProjectCommand { get; }
     //CSJ,property=RemoveCommand,除去コマンド
     public ICommand RemoveCommand { get; }
     //CSJ,property=OpenCommand,表示コマンド
@@ -252,6 +253,9 @@ public sealed partial class ProjectListViewModel : ViewModelBase, ITimelineToolV
         ExportRecoverySnapshotCommand = new AsyncRelayCommand(ExportRecoverySnapshotAsync, () => !IsBusy && retainedRecoverySnapshot is not null);
         ExportRecoveryScreenCommand = new AsyncRelayCommand(ExportRecoveryScreenAsync, () => !IsBusy && retainedScreenSnapshot is not null);
         AddCommand = new AsyncRelayCommand(() => AddProjectsAsync(), () => isInitialized && !IsBusy && retainedRecoverySnapshot is null);
+        AddCurrentProjectCommand = new AsyncRelayCommand(
+            () => AddCurrentProjectAsync(YmmProjectPathResolver.TryGetCurrentProjectPath()),
+            () => isInitialized && !IsBusy && retainedRecoverySnapshot is null);
         RemoveCommand = new AsyncRelayCommand(RemoveAsync, () => !IsBusy && retainedRecoverySnapshot is null && SelectedProject is not null);
         OpenCommand = new AsyncRelayCommand(OpenAsync, () => !IsBusy && retainedRecoverySnapshot is null && SelectedProject is not null);
         GenerateThumbnailsFastCommand = new AsyncRelayCommand(GenerateThumbnailsFastAsync, () => !IsBusy && SelectedProject is not null);
@@ -281,6 +285,7 @@ public sealed partial class ProjectListViewModel : ViewModelBase, ITimelineToolV
         CommitGitCommand = new AsyncRelayCommand(() => ApplyWorkingTreeActionAsync(WorkingTreeAction.Commit), () => !IsBusy && SelectedProject is not null);
         CreateGitBranchCommand = new AsyncRelayCommand(() => ApplyWorkingTreeActionAsync(WorkingTreeAction.CreateBranch), () => !IsBusy && SelectedProject is not null);
         SwitchGitBranchCommand = new AsyncRelayCommand(() => ApplyWorkingTreeActionAsync(WorkingTreeAction.SwitchBranch), () => !IsBusy && SelectedProject is not null);
+        OpenGitProjectTreeCommand = new AsyncRelayCommand(OpenGitProjectTreeAsync, () => !IsBusy && SelectedProject is not null);
         FetchGitCommand = new AsyncRelayCommand(() => RunTrustedRemoteAsync(GitRemoteOperation.Fetch), () => !IsBusy && SelectedProject is not null);
         PullGitCommand = new AsyncRelayCommand(RunConfirmedGitPullAsync, () => !IsBusy && SelectedProject is not null);
         InspectGitPullCommand = new AsyncRelayCommand(InspectGitPullAsync, () => !IsBusy && SelectedProject is not null);
@@ -408,6 +413,32 @@ public sealed partial class ProjectListViewModel : ViewModelBase, ITimelineToolV
             logger.Info($"Load end. count={Projects.Count}");
             PrepareThumbnailMetadata(Projects.ToList());
         }).ConfigureAwait(true);
+    }
+
+    internal async Task AddCurrentProjectAsync(string? currentProjectPath)
+    {
+        if (string.IsNullOrWhiteSpace(currentProjectPath) ||
+            !Path.IsPathFullyQualified(currentProjectPath) ||
+            !TryGetOpenableProjectPath(currentProjectPath, out var fullPath, out _))
+        {
+            ProjectListPublicationStatus = "現在のプロジェクトを追加できません。YMM4で .ymmp ファイルを開くか、新規プロジェクトを保存してください。";
+            return;
+        }
+
+        var existing = Projects.FirstOrDefault(entry => string.Equals(entry.FullPath, fullPath, StringComparison.OrdinalIgnoreCase));
+        if (existing is not null)
+        {
+            SelectedProject = existing;
+            ProjectListPublicationStatus = savedBaseline?.Projects.Any(entry =>
+                string.Equals(entry.FullPath, fullPath, StringComparison.OrdinalIgnoreCase)) == true
+                ? "現在のプロジェクトは一覧に登録されています。"
+                : "現在のプロジェクトはまだ一覧に保存されていません。「一覧の保存を再試行」を使ってください。";
+            return;
+        }
+
+        await AddProjectsAsync([fullPath]);
+        if (!HasUnsavedProjectList && Projects.Any(entry => string.Equals(entry.FullPath, fullPath, StringComparison.OrdinalIgnoreCase)))
+            ProjectListPublicationStatus = "現在のプロジェクトを一覧に保存しました。";
     }
 
     //CSJ,method=AddProjectsAsync,プロジェクト一覧を追加する（非同期）

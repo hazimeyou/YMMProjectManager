@@ -189,13 +189,16 @@ internal sealed class ProjectListReplacement(string listPath)
     }
 
     internal static void VerifyCompatibleFileSecurity(FileStream original, FileStream candidate,
-        bool allowAclCreationMarkerDifference = false)
+        bool allowAclCreationMarkerDifference = false, bool allowMatchingInheritedResourcePolicy = false)
     {
         // The new file inherits from its directory. Refuse to write list bytes until its security is known to match.
         const AccessControlSections sections = AccessControlSections.Access | AccessControlSections.Owner | AccessControlSections.Group;
         if (Descriptor(original) != Descriptor(candidate))
             throw new InvalidDataException("The staged file does not have the original file permissions.");
-        if (HasSpecialAccessPolicy(original.SafeFileHandle) || HasSpecialAccessPolicy(candidate.SafeFileHandle))
+        var originalPolicy = ReadExtendedAccessPolicy(original.SafeFileHandle);
+        var candidatePolicy = ReadExtendedAccessPolicy(candidate.SafeFileHandle);
+        if ((originalPolicy.Count != 0 || candidatePolicy.Count != 0) &&
+            (!allowMatchingInheritedResourcePolicy || !HasMatchingInheritedResourcePolicy(originalPolicy, candidatePolicy)))
             throw new InvalidDataException("File replacement cannot preserve a custom access policy.");
 
         string Descriptor(FileStream stream)
@@ -211,10 +214,10 @@ internal sealed class ProjectListReplacement(string listPath)
     }
 
     internal static void VerifyCompatibleFileMetadata(FileStream original, FileStream candidate, string originalPath,
-        bool allowAclCreationMarkerDifference = false)
+        bool allowAclCreationMarkerDifference = false, bool allowMatchingInheritedResourcePolicy = false)
     {
         // A rename does not inherit the displaced file's metadata as File.Replace did.
-        VerifyCompatibleFileSecurity(original, candidate, allowAclCreationMarkerDifference);
+        VerifyCompatibleFileSecurity(original, candidate, allowAclCreationMarkerDifference, allowMatchingInheritedResourcePolicy);
         //CSJ,variable=ordinary,通常
         const FileAttributes ordinary = FileAttributes.Archive | FileAttributes.Normal;
         if ((File.GetAttributes(original.SafeFileHandle) & ~ordinary) != 0 ||
@@ -238,7 +241,22 @@ internal sealed class ProjectListReplacement(string listPath)
             throw new IOException("Could not verify the project's file streams.", new Win32Exception(streamError));
     }
 
-    private static bool HasSpecialAccessPolicy(SafeFileHandle file)
+    private static bool HasMatchingInheritedResourcePolicy(RawAcl original, RawAcl candidate)
+    {
+        // Windows may inherit resource attributes (e.g. IMAGELOAD under Downloads).
+        // Accept only resource ACEs that both files already inherited and match in full.
+        const byte resourceAttributeAce = 0x12;
+        if (original.Count != candidate.Count || original.BinaryLength != candidate.BinaryLength ||
+            original.Cast<GenericAce>().Any(ace => (byte)ace.AceType != resourceAttributeAce || ace.AceFlags != AceFlags.Inherited))
+            return false;
+        var first = new byte[original.BinaryLength];
+        var second = new byte[candidate.BinaryLength];
+        original.GetBinaryForm(first, 0);
+        candidate.GetBinaryForm(second, 0);
+        return first.AsSpan().SequenceEqual(second);
+    }
+
+    private static RawAcl ReadExtendedAccessPolicy(SafeFileHandle file)
     {
         //CSJ,variable=fileObject,ファイルオブジェクト
         const int fileObject = 1;
@@ -249,8 +267,11 @@ internal sealed class ProjectListReplacement(string listPath)
         try
         {
             if (error != 0) throw new IOException("Could not verify the project's extended access policy.", new Win32Exception((int)error));
-            // AceCount is the third 16-bit slot in the ACL header.
-            return acl != IntPtr.Zero && Marshal.ReadInt16(acl, 4) != 0;
+            if (acl == IntPtr.Zero) return new RawAcl(GenericAcl.AclRevision, 0);
+            // AclSize is the second 16-bit slot in the native header.
+            var bytes = new byte[unchecked((ushort)Marshal.ReadInt16(acl, 2))];
+            Marshal.Copy(acl, bytes, 0, bytes.Length);
+            return new RawAcl(bytes, 0);
         }
         finally { if (descriptor != IntPtr.Zero) LocalFree(descriptor); }
     }

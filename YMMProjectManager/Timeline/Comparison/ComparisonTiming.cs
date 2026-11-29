@@ -56,6 +56,34 @@ internal sealed class ComparisonTiming
     internal TimeSpan? RequestedCurrentTime(TimeSpan comparisonTime) =>
         PreviewComparisonRequest.ResolveCurrentTime(comparisonTime, GetOffset(comparisonTime));
 
+    internal TimeSpan? FindCommonTime(TimeSpan currentStart, TimeSpan currentEnd, TimeSpan originalEnd)
+    {
+        // Each segment maps a distinct portion of the original track to the current track.
+        // When different offsets map to the same current frame, there is no unique inverse.
+        TimeSpan? match = null;
+        TimeSpan? matchedOffset = null;
+        var start = TimeSpan.Zero;
+        var offset = DefaultOffset;
+        foreach (var section in sections)
+        {
+            if (!Search(section.Start)) return null;
+            start = section.Start;
+            offset = section.Offset;
+        }
+        return Search(originalEnd) ? match : null;
+
+        bool Search(TimeSpan end)
+        {
+            Int128 first = Int128.Max(start.Ticks, (Int128)currentStart.Ticks - offset.Ticks);
+            Int128 last = Int128.Min(Math.Min(end.Ticks, originalEnd.Ticks), (Int128)currentEnd.Ticks - offset.Ticks);
+            if (first >= last) return true;
+            if (matchedOffset is { } previous && previous != offset) return false;
+            match ??= TimeSpan.FromTicks((long)first);
+            matchedOffset = offset;
+            return true;
+        }
+    }
+
     internal PreviewComparisonRequest Bind(TimeSpan comparisonTime, PreviewSource original, PreviewSource current) =>
         new(comparisonTime, original, current, GetOffset(comparisonTime));
 

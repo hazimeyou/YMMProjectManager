@@ -121,6 +121,7 @@ function Invoke-Regression([string]$Name, [bool]$WithLibrary, [string]$Filter) {
         YMM4_PATH = $referenceDirectory
         YMM4DirPath = $referenceDirectory
         YMM4DeployPath = $null
+        YMM_NATIVE_SCENE_TEST_DIR = $null
         YMMPX_LIB_PATH = if ($WithLibrary) { $ymmpxDll } else { $null }
         YMM_TEST_FILTER = $Filter
         YMM_TEST_YMMPX_RELEASED_FIXTURES = $null
@@ -169,8 +170,9 @@ function Invoke-Regression([string]$Name, [bool]$WithLibrary, [string]$Filter) {
     $skipPrefix = 'SKIP conditional case: '
     $skipReasons = @($lines -match '^SKIP conditional case: ' | ForEach-Object { $_.Substring($skipPrefix.Length) })
     $allowedSkips = if ($Filter) { @() } else {
-        # Optional upstream legacy packages are supplied separately from the hosted candidate job.
-        @('v0.2.1', 'v0.3.0', 'v1.0.1' | ForEach-Object { "Released YMMPX $_ fixture unavailable" })
+        # The pinned bundle contains build references. Native JSON loading also needs the host dependencies.
+        @('Comparison scene import requires the isolated YMM4 dependency directory') +
+            @('v0.2.1', 'v0.3.0', 'v1.0.1' | ForEach-Object { "Released YMMPX $_ fixture unavailable" })
     }
     if (-not $Filter -and -not $WithLibrary) {
         $allowedSkips += @(

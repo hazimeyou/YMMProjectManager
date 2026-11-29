@@ -2,7 +2,9 @@ using System.IO;
 using System.Text.Json;
 using System.Windows;
 using Microsoft.Win32;
+using YMMProjectManager.Application.PreviewComparison;
 using YMMProjectManager.Infrastructure.Git;
+using YMMProjectManager.Presentation.Views;
 
 namespace YMMProjectManager.Presentation.ViewModels;
 
@@ -19,7 +21,11 @@ public sealed partial class ProjectListViewModel
             var located = await LocateProjectGitRootAsync(selected, token);
             if (located is null) { GitStatus = "プロジェクトの Git ルートを確認できません。"; return; }
             var git = located.Value.Repository;
-            var result = remote ? await git.InspectRemoteAsync(GitRemoteOperation.Fetch, token) : await git.HistoryAsync(token);
+            var projectPath = selected.FullPath;
+            using var lease = remote ? null : GitRepositoryLease.TryOpen(located.Value.Root);
+            var identity = lease?.Identity;
+            var result = remote ? await git.InspectRemoteAsync(GitRemoteOperation.Fetch, token) : await git.ProjectHistoryAsync(token);
+            token.ThrowIfCancellationRequested();
             if (!ReferenceEquals(selected, SelectedProject)) return;
             if (!result.Success) { GitStatus = "情報を取得できません。origin またはコミット履歴を確認してください。"; return; }
             if (remote)
@@ -30,7 +36,30 @@ public sealed partial class ProjectListViewModel
                 GitStatus = $"{label}\n{target.Endpoint}";
                 return;
             }
-            GitStatus = result.StandardOutput.Replace('\0', ' ');
+            var window = new GitHistoryWindow(located.Value.Root, result.StandardOutput, identity is null ? null :
+                (owner, revision) =>
+                {
+                    var clicked = ComparisonPerformance.Mark();
+                    var host = HostSceneComparisonPreview.TryCreate(owner.Dispatcher);
+                    if (host is null || !ProjectComparisonWindow.IsCurrentProject(projectPath))
+                    {
+                        MessageBox.Show(owner, "履歴の対象 .ymmp をYMM4で開いてから比較してください。",
+                            "コミット比較", MessageBoxButton.OK, MessageBoxImage.Information);
+                        return;
+                    }
+                    var comparison = new ProjectComparisonWindow(new ProjectComparisonWorkspace(host), host) { Owner = owner };
+                    comparison.Loaded += StartComparison;
+                    comparison.Show();
+
+                    async void StartComparison(object sender, RoutedEventArgs e)
+                    {
+                        comparison.Loaded -= StartComparison;
+                        await comparison.ImportGitRevisionAsync(git, identity, projectPath, revision.Hash, clicked);
+                    }
+                });
+            if (GetActiveWindow() is { } owner)
+                window.Owner = owner;
+            window.Show();
         });
     }
 

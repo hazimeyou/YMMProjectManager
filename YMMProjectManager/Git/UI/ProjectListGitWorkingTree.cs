@@ -83,6 +83,11 @@ public sealed partial class ProjectListViewModel
         if (selected is null) return;
         await ExecuteToolAsync("Git", async token =>
         {
+            if (!GitRepository.IsYmmpPath(selected.FullPath))
+            {
+                GitStatus = ".ymmp のプロジェクトを選択してください。";
+                return;
+            }
             //CSJ,variable=directory,ディレクトリ
             var directory = Path.GetDirectoryName(Path.GetFullPath(selected.FullPath));
             if (directory is null || !Directory.Exists(directory))
@@ -119,7 +124,7 @@ public sealed partial class ProjectListViewModel
             if (!ReferenceEquals(selected, SelectedProject)) return;
             if (status.Success) UpdateGitChanges(status.StandardOutput);
             GitStatus = status.Success && branches.Success
-                ? $"Git: {detected.StandardOutput.Trim()}\n{branches.StandardOutput.Trim()}\n{(GitChanges.Count == 0 ? "変更なし" : $"変更 {GitChanges.Count} 件")}"
+                ? $"Git: {detected.StandardOutput.Trim()}\n{branches.StandardOutput.Trim()}\n変更 {GitChanges.Count} 件"
                 : "Git の状態を取得できませんでした。";
         });
     }

@@ -111,6 +111,8 @@ public sealed partial class GitRepository
                     return UnsafeRemote("No staged changes could be verified.");
                 var target = new GitCommitTarget(directory, branch, parent, tree,
                     Array.AsReadOnly(staged.StandardOutput.Split('\0')[..^1]), session.Identity);
+                if (RequireYmmpOnlyCommit && target.Paths.Any(path => !IsYmmpPath(path)))
+                    return new GitResult(1, "", "", GitFailure.ProjectFileOnly);
                 if (approved is not null && (approved.BranchRef != branch || approved.ParentObjectId != parent || approved.TreeObjectId != tree))
                     return UnsafeRemote("The staged tree or parent changed. Review the staged changes again.");
                 if (message is null) return new GitResult(0, "", "") { CommitTarget = target };

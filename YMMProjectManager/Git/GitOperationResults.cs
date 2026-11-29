@@ -1,7 +1,7 @@
 namespace YMMProjectManager.Infrastructure.Git;
 
 //CSJ,enum=GitFailure,Git失敗
-public enum GitFailure { None, Authentication, Permission, Network, Divergence, Unknown, UnsafeOperation, Timeout, PathTooLong, ConcurrentOperation, OutcomeUnknown, MediaPublication, RemoteRedirect }
+public enum GitFailure { None, Authentication, Permission, Network, Divergence, Unknown, UnsafeOperation, Timeout, PathTooLong, ConcurrentOperation, OutcomeUnknown, MediaPublication, RemoteRedirect, ProjectFileOnly }
 //CSJ,enum=GitRemoteOperation,Gitリモート操作
 public enum GitRemoteOperation { Fetch, Push }
 //CSJ,enum=GitPullState,Gitプル状態

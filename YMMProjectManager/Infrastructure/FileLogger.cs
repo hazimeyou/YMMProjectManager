@@ -45,6 +45,11 @@ public sealed class FileLogger
     public void Error(Exception ex, string message, [CallerMemberName] string operation = "") =>
         Write("ERROR", operation, ex);
 
+    internal void Timing(string operation, IEnumerable<(string Stage, double Milliseconds)> samples) =>
+        Write("TIMING", operation, null, string.Concat(samples
+            .Where(sample => sample.Stage.Length is > 0 and <= 40 && sample.Stage.All(char.IsAsciiLetterOrDigit))
+            .Select(sample => FormattableString.Invariant($" {sample.Stage}={sample.Milliseconds:F2}ms"))));
+
     public void Flush()
     {
         // Every record uses a short-lived UTF-8 append stream.
@@ -55,7 +60,7 @@ public sealed class FileLogger
         lock (sync) closed = true;
     }
 
-    private void Write(string level, string operation, Exception? error)
+    private void Write(string level, string operation, Exception? error, string timings = "")
     {
         try
         {
@@ -67,7 +72,7 @@ public sealed class FileLogger
                     operation.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '.')
                     ? operation : "operation";
                 var diagnostic = error is null ? "" : $" {error.GetType().Name} (0x{error.HResult:X8})";
-                var line = Encoding.UTF8.GetBytes($"{now:yyyy-MM-dd HH:mm:ss.fff zzz} [{level}] {operationName}{diagnostic}{Environment.NewLine}");
+                var line = Encoding.UTF8.GetBytes($"{now:yyyy-MM-dd HH:mm:ss.fff zzz} [{level}] {operationName}{diagnostic}{timings}{Environment.NewLine}");
                 if (line.Length > byteLimit) return;
 
                 var directory = Path.GetDirectoryName(logPath)!;

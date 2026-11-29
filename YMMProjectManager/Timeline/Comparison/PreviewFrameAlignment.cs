@@ -58,6 +58,14 @@ internal sealed record PreviewFrameAlignment(
     PreviewComparisonError Error,
     PreviewComparisonSide? ErrorSide = null)
 {
+    internal static TimeSpan EndExclusive(int frameCount, PreviewFrameRate rate)
+    {
+        if (frameCount <= 0 || rate.Numerator <= 0 || rate.Denominator <= 0) return TimeSpan.Zero;
+        var numerator = (Int128)frameCount * TimeSpan.TicksPerSecond * rate.Denominator;
+        var ticks = (numerator + rate.Numerator - 1) / rate.Numerator;
+        return ticks >= long.MaxValue ? TimeSpan.MaxValue : TimeSpan.FromTicks((long)ticks);
+    }
+
     //CSJ,method=Align,位置をそろえる
     public static PreviewFrameAlignment Align(PreviewComparisonRequest request)
     {
