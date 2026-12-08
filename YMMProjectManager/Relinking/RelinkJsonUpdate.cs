@@ -9,17 +9,12 @@ internal static class RelinkJsonUpdate
 {
     //CSJ,record=Target,対象
     private readonly record struct Target(int Start, int Length, string Path, bool DirectItem);
+    private enum Position { Other, Project, Timelines, Timeline, Items, Item }
 
     //CSJ,method=Apply,適用する
     public static byte[] Apply(byte[] source, IReadOnlyList<RelinkRow> rows)
     {
-        var bom = source.AsSpan().StartsWith(new byte[] { 0xef, 0xbb, 0xbf }) ? 3 : 0;
-        //CSJ,variable=reader,読み取り元
-        var reader = new Utf8JsonReader(source.AsSpan(bom), new JsonReaderOptions { CommentHandling = JsonCommentHandling.Disallow });
-        if (!reader.Read()) throw new InvalidDataException("JSON が空です。");
-        var targets = new List<Target>();
-        Collect(ref reader, false, false, false, targets, bom);
-        if (reader.Read()) throw new InvalidDataException("JSON の構造が不正です。");
+        var targets = ReadTargets(source);
         var seen = new HashSet<int>();
         var replacements = new List<(Target Target, byte[] Bytes)>();
         foreach (var row in rows)
@@ -42,20 +37,46 @@ internal static class RelinkJsonUpdate
         return output.ToArray();
     }
 
+    internal static bool[] GetWritableRows(byte[] source, IReadOnlyList<string> scanOrder)
+    {
+        var targets = ReadTargets(source);
+        if (targets.Count != scanOrder.Count || targets.Where((target, index) =>
+            !string.Equals(target.Path, scanOrder[index], StringComparison.Ordinal)).Any())
+            throw new InvalidDataException("再リンク対象の並びを確認できません。");
+        return targets.Select(target => target.DirectItem).ToArray();
+    }
+
+    private static List<Target> ReadTargets(byte[] source)
+    {
+        var bom = source.AsSpan().StartsWith(new byte[] { 0xef, 0xbb, 0xbf }) ? 3 : 0;
+        var reader = new Utf8JsonReader(source.AsSpan(bom), new JsonReaderOptions { CommentHandling = JsonCommentHandling.Disallow });
+        if (!reader.Read()) throw new InvalidDataException("JSON が空です。");
+        var targets = new List<Target>();
+        Collect(ref reader, false, Position.Project, targets, bom);
+        if (reader.Read()) throw new InvalidDataException("JSON の構造が不正です。");
+        return targets;
+    }
+
     internal static void EnsureSupported(RelinkRow row)
     {
-        var selected = row.SelectedCandidate!;
-        if (Path.GetExtension(row.OriginalPath).Equals(".psd", StringComparison.OrdinalIgnoreCase) ||
-            Path.GetExtension(selected).Equals(".psd", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("PSD のレイヤー参照は未検証のため更新できません。");
-        if (row.TypeHint.Contains("VideoItem", StringComparison.OrdinalIgnoreCase) &&
-            (Path.GetExtension(row.OriginalPath).Equals(".png", StringComparison.OrdinalIgnoreCase) ||
-             Path.GetExtension(selected).Equals(".png", StringComparison.OrdinalIgnoreCase)))
-            throw new InvalidDataException("PNG 連番の再リンクは未検証のため更新できません。");
+        if ((UnsupportedReference(row.OriginalPath, row.TypeHint) ??
+            UnsupportedReference(row.SelectedCandidate!, row.TypeHint)) is { } reason)
+            throw new InvalidDataException(reason);
+    }
+
+    internal static string? UnsupportedReference(string path, string itemType)
+    {
+        var extension = Path.GetExtension(path);
+        if (extension.Equals(".psd", StringComparison.OrdinalIgnoreCase))
+            return "PSD のレイヤー参照は未検証のため更新できません。";
+        if (extension.Equals(".png", StringComparison.OrdinalIgnoreCase) &&
+            itemType.Contains("VideoItem", StringComparison.OrdinalIgnoreCase))
+            return "PNG 連番の再リンクは未検証のため更新できません。";
+        return null;
     }
 
     //CSJ,method=Collect,収集する
-    private static void Collect(ref Utf8JsonReader reader, bool insideItems, bool directItem, bool itemsArray, List<Target> targets, int bom)
+    private static void Collect(ref Utf8JsonReader reader, bool insideItems, Position position, List<Target> targets, int bom)
     {
         if (reader.TokenType == JsonTokenType.StartObject)
         {
@@ -73,15 +94,33 @@ internal static class RelinkJsonUpdate
                     //CSJ,variable=path,パス
                     var path = reader.GetString();
                     if (!string.IsNullOrWhiteSpace(path))
-                        targets.Add(new Target(checked((int)reader.TokenStartIndex + bom), checked((int)(reader.BytesConsumed - reader.TokenStartIndex)), path, directItem));
+                        targets.Add(new Target(checked((int)reader.TokenStartIndex + bom), checked((int)(reader.BytesConsumed - reader.TokenStartIndex)), path, position == Position.Item));
                 }
-                else Collect(ref reader, insideItems || name == "Items", false, name == "Items", targets, bom);
+                else
+                {
+                    var child = reader.TokenType == JsonTokenType.StartArray ? (position, name) switch
+                    {
+                        (Position.Project, "Timelines") => Position.Timelines,
+                        (Position.Project or Position.Timeline, "Items") => Position.Items,
+                        _ => Position.Other
+                    } : Position.Other;
+                    Collect(ref reader, insideItems || name == "Items", child, targets, bom);
+                }
             }
             if (reader.TokenType != JsonTokenType.EndObject) throw new InvalidDataException("JSON オブジェクトが不正です。");
         }
         else if (reader.TokenType == JsonTokenType.StartArray)
         {
-            while (reader.Read() && reader.TokenType != JsonTokenType.EndArray) Collect(ref reader, insideItems, itemsArray && reader.TokenType == JsonTokenType.StartObject, false, targets, bom);
+            while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+            {
+                var child = reader.TokenType == JsonTokenType.StartObject ? position switch
+                {
+                    Position.Timelines => Position.Timeline,
+                    Position.Items => Position.Item,
+                    _ => Position.Other
+                } : Position.Other;
+                Collect(ref reader, insideItems, child, targets, bom);
+            }
             if (reader.TokenType != JsonTokenType.EndArray) throw new InvalidDataException("JSON 配列が不正です。");
         }
     }

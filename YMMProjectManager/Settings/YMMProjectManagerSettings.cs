@@ -2,6 +2,7 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using YMMProjectManager.Infrastructure;
 using YukkuriMovieMaker.Plugin;
 
@@ -120,10 +121,14 @@ public sealed partial class YMMProjectManagerSettings : SettingsBase<YMMProjectM
         Directory.CreateDirectory(directory);
         var directoryHandle = fence.Add(directory);
         using var original = OpenCurrent(allowRename: true);
-        var currentVersion = original is null ? null : GetVersion(original, ReadSettings(original));
+        var originalBytes = original is null ? null : ReadSettings(original);
+        var currentVersion = original is null ? null : GetVersion(original, originalBytes!);
         if (currentVersion != confirmedVersion) return false;
 
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(new PersistedSettings { SearchFolders = folders },
+        var data = originalBytes is null ? new PersistedSettings() : DecodeSettings(originalBytes);
+        if (data is null) return false;
+        data.SearchFolders = folders;
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(data,
             new JsonSerializerOptions { WriteIndented = true });
         var operationId = Guid.NewGuid();
         using var output = OwnedFilePublication.CreateOwnedOutputFile(StagedSettingsPath(operationId), readBack: original is not null);
@@ -218,7 +223,12 @@ public sealed partial class YMMProjectManagerSettings : SettingsBase<YMMProjectM
     {
         using var reader = new StreamReader(new MemoryStream(bytes, writable: false),
             Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
-        return JsonSerializer.Deserialize<PersistedSettings>(reader.ReadToEnd());
+        using var json = JsonDocument.Parse(reader.ReadToEnd());
+        if (json.RootElement.ValueKind != JsonValueKind.Object) return null;
+        var fields = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var field in json.RootElement.EnumerateObject())
+            if (!fields.Add(field.Name)) throw new InvalidDataException("Duplicate settings property.");
+        return json.RootElement.Deserialize<PersistedSettings>();
     }
 
     //CSJ,method=NormalizeFolders,フォルダー一覧を正規化する
@@ -257,5 +267,7 @@ public sealed partial class YMMProjectManagerSettings : SettingsBase<YMMProjectM
     {
         //CSJ,property=SearchFolders,検索フォルダー一覧
         public List<string>? SearchFolders { get; set; }
+        [JsonExtensionData]
+        public Dictionary<string, JsonElement>? ExtensionData { get; set; }
     }
 }

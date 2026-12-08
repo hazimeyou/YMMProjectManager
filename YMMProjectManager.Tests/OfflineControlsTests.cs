@@ -357,29 +357,37 @@ internal static class OfflineControlsTests
                 //CSJ,variable=listPath,一覧パス
                 var listPath = Path.Combine(root, "reverted", "projects.json");
                 //CSJ,variable=repository,リポジトリ
-                var repository = new JsonProjectRepository(logger, listPath);
+                var interruptPublication = true;
+                var repository = new JsonProjectRepository(logger, listPath, beforeReceipt: () =>
+                {
+                    if (interruptPublication) throw new OperationCanceledException();
+                });
                 //CSJ,variable=recoveryVm,復旧ビューモデル
                 var recoveryVm = new ProjectListViewModel(logger, repository);
                 await recoveryVm.InitializeAsync();
-                //CSJ,variable=pendingStore,保留保管先
-                var pendingStore = await repository.LoadAsync();
-                pendingStore.Projects.Add(new ProjectEntry { FullPath = project, ProjectId = Guid.NewGuid() });
-                //CSJ,variable=draftSave,下書き保存
-                var draftSave = typeof(ProjectListViewModel).GetMethod("SavePendingDraftAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
                 //CSJ,variable=drafts,下書き一覧
                 var drafts = new ProjectListDrafts(repository.RecoveryDirectory);
 
-                await (Task)draftSave.Invoke(recoveryVm, [pendingStore])!;
+                await recoveryVm.AddCurrentProjectAsync(project);
                 var predecessor = Directory.EnumerateFiles(drafts.DirectoryPath, "*.draft.json").Single();
-                if ((await drafts.ReadForReviewAsync(predecessor)).ExportOnly)
+                var first = await drafts.ReadForReviewAsync(predecessor);
+                if (!recoveryVm.HasUnsavedProjectList || first.ExportOnly ||
+                    first.Draft.Local.Projects.Single().FullPath != project || File.Exists(listPath))
                     throw new InvalidOperationException("The first pending change was not recoverable.");
-                await (Task)draftSave.Invoke(recoveryVm, [await repository.LoadAsync()])!;
+                recoveryVm.Projects.Clear();
+                await recoveryVm.RetryProjectListSaveAsync();
                 var successor = Directory.EnumerateFiles(drafts.DirectoryPath, "*.draft.json").Single(path => path != predecessor);
                 //CSJ,variable=newest,最新
                 var newest = await drafts.ReadForReviewAsync(successor);
                 if (!(await drafts.ReadForReviewAsync(predecessor)).ExportOnly || newest.ExportOnly ||
                     newest.Draft.Local.Projects.Count != 0 || File.Exists(listPath))
                     throw new InvalidOperationException("The abandoned pending change remained replayable or modified the active list.");
+
+                interruptPublication = false;
+                await recoveryVm.RetryProjectListSaveAsync();
+                if (recoveryVm.HasUnsavedProjectList || !File.Exists(listPath) || (await repository.LoadAsync()).Projects.Count != 0 ||
+                    !(await drafts.ReadForReviewAsync(predecessor)).ExportOnly)
+                    throw new InvalidOperationException("Retry did not publish the reverted list or made the first draft replayable.");
             });
             await Program.RunNamedCaseAsync("WPF preserves an unreadable interrupted list record", async () =>
             {

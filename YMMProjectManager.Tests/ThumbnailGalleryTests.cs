@@ -11,6 +11,23 @@ internal static class ThumbnailGalleryTests
 {
     internal static async Task RunAsync()
     {
+        await Program.RunNamedCaseAsync("List thumbnails share bounded PNG decoding and reopen replaced files",
+            () => WithFixtureAsync(async (_, cache, logger, _, _) =>
+            {
+                Directory.CreateDirectory(cache);
+                var path = Path.Combine(cache, "000.png");
+                ThumbnailSequenceFrameRenderer.SaveBlankPng(path);
+                var timestamp = File.GetLastWriteTimeUtc(path);
+                Ensure(await ThumbnailImageLoader.LoadAsync(path, logger) is BitmapSource { IsFrozen: true },
+                    "the list did not display a supported PNG");
+                var invalid = File.ReadAllBytes(path);
+                System.Buffers.Binary.BinaryPrimitives.WriteInt32BigEndian(invalid.AsSpan(16, 4), 2048);
+                File.WriteAllBytes(path, invalid);
+                File.SetLastWriteTimeUtc(path, timestamp);
+                Ensure(await ThumbnailImageLoader.LoadAsync(path, logger) is null,
+                    "the list displayed stale pixels or accepted an oversized PNG");
+            }));
+
         await Program.RunNamedCaseAsync("R33 cache keeps the project version pinned through display handoff",
             () => WithFixtureAsync(async (project, cache, _, _, _) =>
             {

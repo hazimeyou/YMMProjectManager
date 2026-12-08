@@ -59,6 +59,7 @@ public partial class RelinkMainWindow
         searchedRevision = null;
         foreach (var row in rows)
         {
+            if (!row.CanRewrite) continue;
             row.Candidates.Clear();
             row.CandidateCount = 0;
             row.SelectedCandidate = null;
@@ -74,6 +75,7 @@ public partial class RelinkMainWindow
             foreach (var row in rows)
             {
                 token.ThrowIfCancellationRequested();
+                if (!row.CanRewrite) continue;
                 if (expected.FindExpected(row.OriginalPath) is not { } metadata)
                 {
                     row.Message = "期待SHA-256が未登録";

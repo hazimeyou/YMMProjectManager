@@ -21,6 +21,7 @@ internal sealed class HostSceneComparisonPreview(TimelineToolInfo initialInfo, D
     private (Choice Original, Choice Current)? pair;
     public IReadOnlyList<Choice> Choices { get; private set; } = choices;
     internal ComparisonPerformance? Performance { get; set; }
+    internal Timeline? PlaybackCaptureTimeline { get; set; }
 
     internal sealed record Choice(Scene Scene)
     {
@@ -60,7 +61,7 @@ internal sealed class HostSceneComparisonPreview(TimelineToolInfo initialInfo, D
     internal bool TryResolveSeek(Choice original, Choice current, out ComparisonPreviewSources sources)
     {
         sources = default;
-        if (GetImportTarget() is not { } info || info.AsyncAwaitStatus.IsBusy ||
+        if (GetImportTarget() is not { } info ||
             (!ReferenceEquals(info.Timeline, original.Scene.Timeline) &&
              !ReferenceEquals(info.Timeline, current.Scene.Timeline)))
             return false;
@@ -119,7 +120,8 @@ internal sealed class HostSceneComparisonPreview(TimelineToolInfo initialInfo, D
             var active = CheckBinding(target.Original, target.Current);
             var left = target.Original.Scene.Timeline;
             var right = target.Current.Scene.Timeline;
-            var observed = (active.CurrentFrame, left.CurrentFrame, right.CurrentFrame, left.VideoInfo, right.VideoInfo);
+            var playing = PlaybackCaptureTimeline;
+            var observed = ReadCaptureState();
             CheckState();
             var a = Capture(target.Original.Scene, frameA, CheckState, token, Performance, "Original");
             CheckState();
@@ -134,9 +136,15 @@ internal sealed class HostSceneComparisonPreview(TimelineToolInfo initialInfo, D
                     !ReferenceEquals(left, target.Original.Scene.Timeline) ||
                     !ReferenceEquals(right, target.Current.Scene.Timeline) ||
                     sources != ReadSources(target.Original, target.Current) ||
-                    observed != (active.CurrentFrame, left.CurrentFrame, right.CurrentFrame, left.VideoInfo, right.VideoInfo))
+                    observed != ReadCaptureState())
                     throw new InvalidOperationException("描画中にタイムラインの状態が変わりました。");
             }
+
+            // The independently created render sources are explicitly given a time.
+            // The playing editor cursor may advance while rendering the sampled frame.
+            (int, int, int, VideoInfo, VideoInfo) ReadCaptureState() =>
+                (ObservedFrame(active), ObservedFrame(left), ObservedFrame(right), left.VideoInfo, right.VideoInfo);
+            int ObservedFrame(Timeline timeline) => ReferenceEquals(timeline, playing) ? -1 : timeline.CurrentFrame;
         }
         finally
         {

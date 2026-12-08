@@ -123,6 +123,8 @@ internal static class RelinkIntegrityTests
         {
             var (file,model)=await Fixture(name,json); Select(model.Rows[0],candidate); var prior=Hash(file);
             Check(!(await SaveNew(new RelinkSaveService(logger),model,CancellationToken.None)).Success && Hash(file)==prior,"special format must be refused");
+            var strict = (await new RelinkScanService(logger).ScanForStrictRelinkAsync(file, default)).Context!;
+            Check(!strict.Rows.Single().CanRewrite, "strict search must not select a format that cannot be saved");
         }
         //CSJ,variable=videoJson,動画JSON
         var videoJson = "{\"Items\":[{\"$type\":\"VideoItem\",\"FilePath\":\"C:\\\\missing\\\\old.mp4\"}]}";
@@ -134,6 +136,26 @@ internal static class RelinkIntegrityTests
         var (nestedFile,nestedContext)=await Fixture("nested-unknown","{\"Items\":[{\"FilePath\":\"old.png\",\"Plugin\":{\"FilePath\":\"old.png\"}}]}");
         Select(nestedContext.Rows[1],"unexpected.png"); var nestedHash=Hash(nestedFile);
         Check(!(await SaveNew(new RelinkSaveService(logger),nestedContext,CancellationToken.None)).Success && Hash(nestedFile)==nestedHash,"nested plugin path must be refused");
+        var (timelineFile, timelineDocument) = await Fixture("timeline-item-boundary",
+            """{"Timelines":[{"Items":[{"Plugin":{"Items":[{"FilePath":"nested.png"}]},"FilePath":"scene.png"}]}]}""");
+        var unchangedTimeline = Hash(timelineFile);
+        var strictTimeline = (await new RelinkScanService(logger).ScanForStrictRelinkAsync(timelineFile, default)).Context!;
+        Check(strictTimeline.Rows.Count == 2 && !strictTimeline.Rows[0].CanRewrite && strictTimeline.Rows[1].CanRewrite,
+            "strict search must exclude unsupported references without renumbering valid rows");
+        Select(timelineDocument.Rows[0], "unexpected.png");
+        Check(!(await SaveNew(new RelinkSaveService(logger), timelineDocument, CancellationToken.None)).Success &&
+            Hash(timelineFile) == unchangedTimeline, "nested plugin Items must be preserved");
+        var timelineRescan = (await new RelinkScanService(logger).ScanAsync(timelineFile, CancellationToken.None)).Context!;
+        Select(timelineRescan.Rows[1], "verified.png");
+        var sceneSave = await SaveNew(new RelinkSaveService(logger), timelineRescan, CancellationToken.None);
+        Check(sceneSave.Success, "a supported timeline item must be saved");
+        using (var sceneJson = JsonDocument.Parse(await File.ReadAllTextAsync(sceneSave.OutputPath!)))
+        {
+            var sceneItem = sceneJson.RootElement.GetProperty("Timelines")[0].GetProperty("Items")[0];
+            Check(sceneItem.GetProperty("FilePath").GetString() == "verified.png" &&
+                sceneItem.GetProperty("Plugin").GetProperty("Items")[0].GetProperty("FilePath").GetString() == "nested.png",
+                "supported timeline item must update without changing nested plugin data or row numbering");
+        }
         //CSJ,variable=timelineRow,タイムライン行
         var timelineRow=new RelinkRow {RowIndex=0, OriginalPath="old.psd", TypeHint="ImageItem", Status=RelinkStatus.Updated, SelectedCandidate="new.psd"};
         //CSJ,variable=timelineContext,タイムラインコンテキスト

@@ -8,15 +8,15 @@ public partial class GitHistoryWindow : Window
 {
     private readonly Action<GitHistoryWindow, Entry>? compareRevision;
 
-    internal GitHistoryWindow(string root, string output, Action<GitHistoryWindow, Entry>? compareRevision = null)
+    internal GitHistoryWindow(string projectPath, string output, Action<GitHistoryWindow, Entry>? compareRevision = null)
     {
         this.compareRevision = compareRevision;
         InitializeComponent();
         var entries = ReadEntries(output);
-        RepositoryPath.Text = root;
+        RepositoryPath.Text = projectPath;
         HistorySummary.Text = entries.Count == 0
-            ? "現在のブランチに .ymmp のコミット履歴はありません。"
-            : $".ymmp のコミット履歴（直近 {entries.Count} 件）。行を選ぶと完全なコミットIDをコピーできます。";
+            ? "現在のブランチに、このパスの .ymmp のコミット履歴はありません。"
+            : $"このパスのコミット履歴（直近 {entries.Count} 件）。改名前のパスは追跡しません。";
         Commits.ItemsSource = entries;
         CompareRevisionButton.Visibility = compareRevision is null ? Visibility.Collapsed : Visibility.Visible;
     }

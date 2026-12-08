@@ -39,6 +39,7 @@ internal static class ProjectComparisonWindowTests
         await Program.RunNamedCaseAsync("The right end of the seek bar selects the last comparable frame", FinalSeekAsync);
         await Program.RunNamedCaseAsync("R33 comparison window clears stale images and discards cancelled captures", CancelCaptureAsync);
         await Program.RunNamedCaseAsync("Preview pair is published before difference and cleared if the host changes", ProgressivePreviewAsync);
+        await Program.RunNamedCaseAsync("Playback retains a complete comparison with its captured time until the next sample arrives", PlaybackSnapshotAsync);
         await Program.RunNamedCaseAsync("Exported PNG difference highlights changed pixels without writing to either image", ExportedFramesAsync);
     }
 
@@ -79,7 +80,12 @@ internal static class ProjectComparisonWindowTests
         Click(window, "RemoveSectionButton");
         Require(workspace.Sections.Count == 1 && workspace.CurrentTimeLabel.StartsWith("00:00:05"),
             "Deleting the last section did not restore the previous interval.");
+        window.UpdateCommonTimeInput();
         SetText(window, "CommonTimeInput", "00:02:10");
+        workspace.SetCommonTime(TimeSpan.FromSeconds(5));
+        window.UpdateCommonTimeInput();
+        Require(Control<TextBox>(window, "CommonTimeInput").Text == "00:02:10",
+            "A followed time replaced the pending manual edit.");
         Click(window, "ApplyTimeButton");
         Require(Control<Slider>(window, "CommonSeekBar").Value == 130 &&
             Control<Slider>(window, "CommonSeekBar").Maximum >= 130, "Typed time did not extend the offline seek range.");
@@ -131,7 +137,7 @@ internal static class ProjectComparisonWindowTests
         {
             await Program.RunNamedCaseAsync("Comparison import appends native scenes, remaps nested references and supports undo",
                 ImportScenesAsync);
-            await Program.RunNamedCaseAsync("Comparison follows both native Scene playheads without moving them", LinkedSceneSeeksAsync);
+            await Program.RunNamedCaseAsync("Comparison follows both Scene playheads and refuses unbound host writes", LinkedSceneSeeksAsync);
         }
         finally { context.Resolving -= Resolve; }
 
@@ -186,28 +192,92 @@ internal static class ProjectComparisonWindowTests
             workspace.SetDefaultOffset(TimeSpan.FromMilliseconds(500));
             var link = Control<CheckBox>(view, "LinkSceneSeeks");
             Require(link.IsChecked == false && link.IsEnabled, "Seeking must be opt-in for distinct bound scenes.");
+            Require(ComparisonScenePlayheads.ReadPlayback(TimelineContextService.Info!, left, right, out var playback)
+                == ComparisonScenePlayheads.Result.Unavailable && playback is null,
+                "An unbound host must not become a playback source.");
             right.CurrentFrame = 30;
-            view.ApplyPendingLinkedSeek();
+            await view.ApplyPendingLinkedSeekAsync();
             Require(left.CurrentFrame == 0, "An unlinked native seek moved the other scene.");
             link.IsChecked = true;
             right.CurrentFrame = 45;
-            view.ApplyPendingLinkedSeek();
+            await view.ApplyPendingLinkedSeekAsync();
             Require(left.CurrentFrame == 0 && right.CurrentFrame == 45 && workspace.CommonTime == TimeSpan.FromSeconds(1),
                 "Following a current-scene seek changed a native playhead or missed the common time.");
+            left.CurrentFrame = 12;
+            await view.ApplyPendingLinkedSeekAsync();
+            Require(workspace.CommonTime == TimeSpan.FromSeconds(0.5) && right.CurrentFrame == 45,
+                "The other timeline's seek notification was not associated with the correct side.");
             SetText(view, "CommonTimeInput", "00:00:00.25");
             Click(view, "ApplyTimeButton");
-            view.ApplyPendingLinkedSeek();
-            Require(left.CurrentFrame == 0 && right.CurrentFrame == 45, "A comparison seek moved a native playhead.");
+            await view.ApplyPendingLinkedSeekAsync();
+            Require(left.CurrentFrame == 12 && right.CurrentFrame == 45, "A comparison seek moved an unbound native playhead.");
+            right.CurrentFrame = 60;
             TimelineContextService.Info = Context(left);
             await view.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+            await view.ApplyPendingLinkedSeekAsync();
+            Require(workspace.CommonTime == TimeSpan.FromSeconds(1.5),
+                "Switching focus between comparison timelines dropped the queued native seek.");
             left.CurrentFrame = 48;
-            view.ApplyPendingLinkedSeek();
-            Require(workspace.CommonTime == TimeSpan.FromSeconds(2) && right.CurrentFrame == 45,
+            await view.ApplyPendingLinkedSeekAsync();
+            Require(workspace.CommonTime == TimeSpan.FromSeconds(2) && right.CurrentFrame == 60,
                 "Following an original-scene seek did not keep the other native playhead intact.");
-            left.CurrentFrame = 60;
+            using (scenes.AsyncAwaitStatus.Lock())
+            {
+                left.CurrentFrame = 54;
+                await view.ApplyPendingLinkedSeekAsync();
+                left.CurrentFrame = 60;
+                await view.ApplyPendingLinkedSeekAsync();
+                Require(workspace.CommonTime == TimeSpan.FromSeconds(2),
+                    "A pending native seek was applied while YMM4 was busy.");
+            }
+            await view.ApplyPendingLinkedSeekAsync();
+            Require(workspace.CommonTime == TimeSpan.FromSeconds(2.5),
+                "The latest native seek was dropped while waiting for the host.");
+            left.CurrentFrame = 64;
             TimelineContextService.Info = null;
-            view.ApplyPendingLinkedSeek();
-            Require(workspace.CommonTime == TimeSpan.FromSeconds(2), "A queued seek survived invalidation.");
+            await view.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+            await view.ApplyPendingLinkedSeekAsync();
+            Require(workspace.CommonTime == TimeSpan.FromSeconds(2.5),
+                "A queued seek ran with no host context.");
+            TimelineContextService.Info = Context(right);
+            await view.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+            await view.ApplyPendingLinkedSeekAsync();
+            Require(workspace.Align(new(new(left.ID, ConfigurationId, new(24, 1), left.Length),
+                new(right.ID, ConfigurationId, new(30, 1), right.Length)), workspace.CommonTime).FrameA == 64,
+                "A native seek was lost during a temporary context gap.");
+            var lastTime = workspace.CommonTime;
+            left.CurrentFrame = 65;
+            TimelineContextService.Info = null;
+            await view.ApplyPendingLinkedSeekAsync();
+            Require(workspace.CommonTime == lastTime, "A queued seek changed the comparison without a valid context.");
+
+            TimelineContextService.Info = Context(right);
+            await view.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+            left.CurrentFrame = 72;
+            Click(view, "CancelPreviewButton");
+            await view.ApplyPendingLinkedSeekAsync();
+            Require(workspace.CommonTime == lastTime, "Cancelling a queued seek still changed the comparison time.");
+
+            var secondAdapter = HostSceneComparisonPreview.TryCreate(owner.Dispatcher)!;
+            using var secondWorkspace = new ProjectComparisonWorkspace(secondAdapter);
+            var second = new ProjectComparisonWindow(secondWorkspace, secondAdapter);
+            try
+            {
+                Control<ComboBox>(second, "OriginalScenePicker").SelectedIndex = 0;
+                Control<CheckBox>(second, "LinkSceneSeeks").IsChecked = true;
+                Require(link.IsChecked == false, "The previous window retained its active link.");
+                left.CurrentFrame = 96;
+                await view.ApplyPendingLinkedSeekAsync();
+                await second.ApplyPendingLinkedSeekAsync();
+                Require(workspace.CommonTime == lastTime && secondWorkspace.CommonTime == TimeSpan.FromSeconds(4),
+                    "Only the newly linked window should follow native seeks.");
+            }
+            finally { second.Close(); }
+
+            link.IsChecked = true;
+            left.CurrentFrame = 102;
+            await view.ApplyPendingLinkedSeekAsync();
+            Require(workspace.CommonTime == TimeSpan.FromSeconds(4.25), "Closing the linked window did not release its link.");
         }
         finally
         {
@@ -673,6 +743,30 @@ internal static class ProjectComparisonWindowTests
             });
             Require(ready && workspace.OriginalImage is null && workspace.CurrentImage is null &&
                 workspace.DifferenceImage is null, "The invalidated comparison republished its frames.");
+        });
+    }
+
+    private static Task PlaybackSnapshotAsync()
+    {
+        var synthetic = new SyntheticPreviewProvider();
+        return WithWindowAsync(synthetic, async (_, workspace, _, _) =>
+        {
+            await workspace.RefreshPlaybackPreviewAsync(TimeSpan.Zero);
+            var old = (workspace.OriginalImage, workspace.CurrentImage, workspace.DifferenceImage);
+            Require(old.DifferenceImage is not null, "The first playback difference was not published.");
+            var gate = new TaskCompletionSource<ComparisonPreviewImages>();
+            synthetic.Pending = gate;
+            var next = workspace.RefreshPlaybackPreviewAsync(TimeSpan.FromMilliseconds(500));
+            Require(workspace.CommonTime == TimeSpan.FromMilliseconds(500) &&
+                workspace.OriginalTimeLabel.Contains("フレーム 0") &&
+                old == (workspace.OriginalImage, workspace.CurrentImage, workspace.DifferenceImage),
+                "Pending playback rendered mismatched timestamps or cleared the complete comparison.");
+            gate.SetResult(SyntheticPreviewProvider.NewImages());
+            await next;
+            Require(workspace.OriginalTimeLabel.Contains("フレーム 12") &&
+                workspace.CurrentTimeLabel.Contains("フレーム 15") &&
+                workspace.DifferenceImage is not null && !ReferenceEquals(old.DifferenceImage, workspace.DifferenceImage),
+                "The completed sample did not publish its matching frames and difference.");
         });
     }
 

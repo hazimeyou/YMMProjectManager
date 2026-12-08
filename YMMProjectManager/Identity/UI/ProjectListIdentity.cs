@@ -118,6 +118,7 @@ public sealed partial class ProjectListViewModel
         //CSJ,variable=path,パス
         var path = project.FullPath;
         var observed = await ProjectFileEvidence.ReadAsync(path, token);
+        if (!ReferenceEquals(project, SelectedProject) || project.FullPath != path) return;
         //CSJ,variable=known,既知の
         var known = project.FileIdentity;
         if (known == observed)
@@ -131,14 +132,17 @@ public sealed partial class ProjectListViewModel
             "登録時とファイル識別子が異なります。同じパスへの置換、保存方式による置き換えなどの可能性があります。";
         if (MessageBox.Show($"{reason}\n{path}\n記録済み SHA-256 {known?.Sha256 ?? "未登録"}\n現在 SHA-256 {observed.Sha256}\n\n同じ論理プロジェクトとして現在のファイルを確認しますか？",
             "プロジェクト識別情報", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
-        if (observed != await ProjectFileEvidence.ReadAsync(path, token) || !ReferenceEquals(project, SelectedProject) ||
+        using var fence = OwnedFilePublication.DirectoryFence.Open(Path.GetDirectoryName(Path.GetFullPath(path))!, enforceShare: true);
+        await using var verifiedFile = ProjectFileEvidence.OpenRead(path);
+        if (observed != await ProjectFileEvidence.ReadAsync(verifiedFile, token) || !ReferenceEquals(project, SelectedProject) ||
             project.FullPath != path || project.FileIdentity != known || HasUnsavedProjectList ||
             Projects.Any(other => !ReferenceEquals(other, project) && other.FileIdentity is { } file && file.IsSameFile(observed)))
             throw new InvalidDataException("確認中に対象または一覧が変更されました。");
         token.ThrowIfCancellationRequested();
         project.FileIdentity = observed;
         await SaveAsync();
-        AssetStatus = "現在のファイル識別情報を記録しました。";
+        if (ReferenceEquals(project, SelectedProject))
+            AssetStatus = "現在のファイル識別情報を記録しました。";
     });
 
     //CSJ,method=ImportMetadataSeriesAsync,メタデータ系列を取り込む（非同期）

@@ -29,14 +29,14 @@ public sealed partial class ProjectListViewModel
             if ((operation == WorkingTreeAction.CreateBranch || operation == WorkingTreeAction.SwitchBranch) && string.IsNullOrWhiteSpace(requestedBranch)) { GitStatus = "ブランチ名を入力してください。"; return; }
             if (operation == WorkingTreeAction.SwitchBranch)
             {
-                if (MessageBox.Show("ブランチ切替時に、このリポジトリで設定された Git フィルターなどの外部プログラムが実行される場合があります。設定を信頼できる場合のみ続行してください。", "Git", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes) return;
+                if (MessageBox.Show("ブランチ切替で作業ファイルが変わります。対象の .ymmp をYMM4で編集中なら、先に閉じてください。\n\nこのリポジトリで設定された Git フィルターなどが実行される場合があります。設定を信頼できる場合のみ続行してください。", "Git", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
             }
             if (operation is WorkingTreeAction.Commit or WorkingTreeAction.Stage)
             {
                 try { await RegisterKnownPublicationAssetsAsync(git, selected, token); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException or InvalidDataException)
                 {
-                    GitStatus = "プロジェクトまたは素材メタデータを確認できないため、Git操作を中止しました。";
+                    GitStatus = "選択中の .ymmp または素材メタデータを確認できません。別の .ymmp がある場合は選び直して、Git操作をやり直してください。";
                     return;
                 }
             }

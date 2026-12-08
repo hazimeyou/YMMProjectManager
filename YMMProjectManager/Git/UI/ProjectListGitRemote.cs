@@ -16,17 +16,18 @@ public sealed partial class ProjectListViewModel
     {
         var selected = SelectedProject;
         if (selected is null) return;
+        var projectPath = selected.FullPath;
         await ExecuteToolAsync("Git", async token =>
         {
             var located = await LocateProjectGitRootAsync(selected, token);
             if (located is null) { GitStatus = "プロジェクトの Git ルートを確認できません。"; return; }
             var git = located.Value.Repository;
-            var projectPath = selected.FullPath;
+            if (!ReferenceEquals(selected, SelectedProject) || selected.FullPath != projectPath) return;
             using var lease = remote ? null : GitRepositoryLease.TryOpen(located.Value.Root);
             var identity = lease?.Identity;
-            var result = remote ? await git.InspectRemoteAsync(GitRemoteOperation.Fetch, token) : await git.ProjectHistoryAsync(token);
+            var result = remote ? await git.InspectRemoteAsync(GitRemoteOperation.Fetch, token) : await git.ProjectHistoryAsync(projectPath, token);
             token.ThrowIfCancellationRequested();
-            if (!ReferenceEquals(selected, SelectedProject)) return;
+            if (!ReferenceEquals(selected, SelectedProject) || selected.FullPath != projectPath) return;
             if (!result.Success) { GitStatus = "情報を取得できません。origin またはコミット履歴を確認してください。"; return; }
             if (remote)
             {
@@ -36,7 +37,7 @@ public sealed partial class ProjectListViewModel
                 GitStatus = $"{label}\n{target.Endpoint}";
                 return;
             }
-            var window = new GitHistoryWindow(located.Value.Root, result.StandardOutput, identity is null ? null :
+            var window = new GitHistoryWindow(projectPath, result.StandardOutput, identity is null ? null :
                 (owner, revision) =>
                 {
                     var clicked = ComparisonPerformance.Mark();

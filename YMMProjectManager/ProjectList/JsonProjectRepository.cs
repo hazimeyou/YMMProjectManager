@@ -759,23 +759,22 @@ public sealed class JsonProjectRepository : IProjectRepository
         //CSJ,variable=directory,ディレクトリ
         var directory = Path.GetDirectoryName(destination)!;
         var candidate = Path.Combine(directory, $"{Path.GetFileName(destination)}.tmp-{Guid.NewGuid():N}");
-        //CSJ,variable=owned,管理対象の
-        var owned = false;
+        using var fence = OwnedFilePublication.DirectoryFence.Open(directory, enforceShare: true);
+        await using var stream = OwnedFilePublication.CreateOwnedOutputFile(candidate);
+        var published = false;
         try
         {
-            //CSJ,variable=stream,ストリーム
-            await using (var stream = new FileStream(candidate, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, FileOptions.Asynchronous))
-            {
-                owned = true;
-                await stream.WriteAsync(bytes, token).ConfigureAwait(false);
-                await stream.FlushAsync(token).ConfigureAwait(false);
-                stream.Flush(flushToDisk: true);
-            }
+            await stream.WriteAsync(bytes, token).ConfigureAwait(false);
+            await stream.FlushAsync(token).ConfigureAwait(false);
+            stream.Flush(flushToDisk: true);
             token.ThrowIfCancellationRequested();
-            File.Move(candidate, destination, overwrite: false);
-            owned = false;
+            OwnedFilePublication.RenameOpenedPath(stream.SafeFileHandle, destination);
+            published = true;
         }
-        finally { if (owned) { try { File.Delete(candidate); } catch (IOException) { } catch (UnauthorizedAccessException) { } } }
+        finally
+        {
+            if (!published) OwnedFilePublication.TryDeleteOpenedPath(stream.SafeFileHandle);
+        }
     }
 
     //CSJ,method=ResolvePath,パスを解決する

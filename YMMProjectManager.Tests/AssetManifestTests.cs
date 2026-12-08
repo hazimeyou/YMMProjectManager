@@ -61,7 +61,9 @@ internal static class AssetManifestTests
         try { await RelinkCandidateVerifier.CompareExpectedAsync([row], project, Guid.NewGuid(), associated, CancellationToken.None); throw new Exception("wrong identity accepted for comparison"); } catch (InvalidDataException) { }
         if (loaded.ProjectId != initial.ProjectId || loaded.Assets.Count != 2) throw new Exception("metadata read failed");
         try { AssetManifestStore.Create(project, [item], DateTimeOffset.UtcNow, loaded); throw new Exception("unconfirmed association accepted"); } catch (InvalidDataException) { }
-        var next = AssetManifestStore.Create(project, [item], DateTimeOffset.UtcNow, loaded, confirmedProjectAssociation: true);
+        var verifiedAt = loaded.VerifiedAtUtc.AddMinutes(1);
+        var next = AssetManifestStore.Create(project, [item], verifiedAt, loaded, confirmedProjectAssociation: true);
+        if (next.VerifiedAtUtc != verifiedAt) throw new Exception("child revision lost its verification time");
         if (next.ProjectId != initial.ProjectId || next.ParentRevisionId != initial.RevisionId || next.Assets.Count != 2 || !next.Assets.Contains(second)) throw new Exception("revision identity or retention failed");
         //CSJ,variable=changed,変更済み
         var changed = item with { Sha256 = new string('A', 64) };
@@ -97,6 +99,33 @@ internal static class AssetManifestTests
             () => TestStalePreparedOutputRecoveryAsync(root));
         await Program.RunNamedCaseAsync("Managed relink keeps its validated history stable through publication",
             () => TestHistoryPinnedForPublicationAsync(root, project, item));
+        await Program.RunNamedCaseAsync("An oversized formatted revision is rejected before publishing a prepared relink",
+            async () =>
+            {
+                var directory = Directory.CreateDirectory(Path.Combine(root, "oversized-revision")).FullName;
+                var parent = AssetManifestStore.Create(project, [item], verifiedAt);
+                var head = await AssetRevisionSeries.InitializeAsync(directory, parent);
+                var revision = parent with
+                {
+                    RevisionId = Guid.NewGuid(),
+                    ParentRevisionId = head.RevisionId,
+                    Assets = Enumerable.Range(0, 30000).Select(i => item with { RelativePath = $"{i:D5}.txt" }).ToArray()
+                };
+                const int limit = 4 * 1024 * 1024;
+                if (JsonSerializer.SerializeToUtf8Bytes(revision).Length > limit ||
+                    JsonSerializer.SerializeToUtf8Bytes(revision, new JsonSerializerOptions { WriteIndented = true }).Length <= limit)
+                    throw new Exception("The test must cross only the formatted write limit.");
+                var published = false;
+                try
+                {
+                    await AssetRevisionSeries.AppendToBranchOrVerifyAsync(directory, head, [head], head, revision,
+                        default, () => published = true);
+                    throw new Exception("oversized revision was accepted");
+                }
+                catch (InvalidDataException) { }
+                if (published || (await AssetRevisionSeries.InspectGraphAsync(directory)).Heads.Single() != head)
+                    throw new Exception("rejected revision published an output or modified history");
+            });
         await Program.RunNamedCaseAsync("Managed relink durable output proof, cancellation and explicit retry",
             () => TestPreparedOutputRecoveryAsync(root));
         Console.WriteLine("Project asset immutable revision checks passed.");

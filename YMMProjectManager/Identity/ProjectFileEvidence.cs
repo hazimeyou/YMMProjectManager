@@ -28,8 +28,10 @@ internal static class ProjectFileEvidence
     //CSJ,method=ReadAsync,読み取る（非同期）
     internal static async Task<ProjectFileIdentity> ReadAsync(string path, CancellationToken token = default)
     {
+        var full = Path.GetFullPath(path);
+        using var fence = OwnedFilePublication.DirectoryFence.Open(Path.GetDirectoryName(full)!, enforceShare: true);
         //CSJ,variable=stream,ストリーム
-        await using var stream = OpenRead(path);
+        await using var stream = OpenRead(full);
         return await ReadAsync(stream, token).ConfigureAwait(false);
     }
 
@@ -41,7 +43,9 @@ internal static class ProjectFileEvidence
         ProjectListDrafts.CheckOrdinaryDirectory(Path.GetDirectoryName(full)!);
         if ((File.GetAttributes(full) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
             throw new IOException("Project path is not a regular file.");
-        return new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, true);
+        var handle = OwnedFilePublication.OpenOrdinaryPath(full, expectDirectory: false, allowRename: false);
+        try { return new FileStream(handle, FileAccess.Read, 81920, isAsync: false); }
+        catch { handle.Dispose(); throw; }
     }
 
     //CSJ,method=ReadAsync,読み取る（非同期）

@@ -15,8 +15,6 @@ public sealed partial class ProjectListViewModel
     public ICommand ReviewDraftCommand { get; }
     //CSJ,property=ExportOriginalProjectListCommand,書き出し元のプロジェクト一覧コマンド
     public ICommand ExportOriginalProjectListCommand { get; }
-    //CSJ,field=pendingDraftPath,保留下書きパス
-    private string? pendingDraftPath;
 
     //CSJ,method=ExportOriginalProjectListAsync,元のプロジェクト一覧を書き出す（非同期）
     private Task ExportOriginalProjectListAsync() => ExecuteToolAsync("Asset project list export", async token =>
@@ -28,34 +26,6 @@ public sealed partial class ProjectListViewModel
         await json.ExportOriginalAsync(picker.FileName, token);
         AssetStatus = $"原本の内容を新しいファイルへ退避しました。\n{picker.FileName}";
     });
-
-    //CSJ,method=SavePendingDraftAsync,保留下書きを保存する（非同期）
-    private async Task SavePendingDraftAsync(ProjectStore local)
-    {
-        if (repository is not JsonProjectRepository json || savedBaseline is not { IsRecoverySafe: true } baseline ||
-            (pendingDraftPath is null && ProjectListRecovery.Fingerprint(baseline) == ProjectListRecovery.Fingerprint(local))) return;
-        //CSJ,variable=evidence,証跡
-        var evidence = pendingAdditionEvidence.ToDictionary(pair => pair.Key,
-            //CSJ,parameter=pair,組
-            pair => new ProjectListDrafts.Evidence(pair.Value.Id, pair.Value.Hash), StringComparer.OrdinalIgnoreCase);
-        pendingDraftPath = await json.WritePendingDraftAsync(baseline, local, evidence, pendingDraftPath);
-    }
-
-    private async Task SaveRepositoryWithPendingDraftAsync(ProjectStore store)
-    {
-        if (pendingDraftPath is not { } pending || repository is not JsonProjectRepository json)
-        {
-            await repository.SaveAsync(store);
-            return;
-        }
-        try { await json.SaveReadyDraftAsync(store, pending); }
-        catch
-        {
-            if (!File.Exists(pending)) pendingDraftPath = null;
-            throw;
-        }
-        pendingDraftPath = null;
-    }
 
     private static bool IsClaimedDraft(string path) => path.EndsWith(".saving", StringComparison.Ordinal);
 

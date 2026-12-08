@@ -173,11 +173,14 @@ internal static class GitRepositoryTests
         Require((await git.UnstageAsync(["keep.txt"])).Success, "non-project unstage");
         Require((await git.CommitAsync("project only")).Success, "project-only commit");
         Require(await File.ReadAllTextAsync(Path.Combine(root, "keep.txt")) == "edited", "commit lost the unstaged change");
-        var history = await git.ProjectHistoryAsync(CancellationToken.None);
+        await File.WriteAllTextAsync(Path.Combine(root, "root.ymmp"), """{"different":true}""");
+        Require((await git.StageAsync(["root.ymmp"])).Success && (await git.CommitAsync("another project")).Success,
+            "second project commit failed");
+        var history = await git.ProjectHistoryAsync(Path.Combine(folder, "scene.YMMP"), CancellationToken.None);
         Require(history.Success, "project history failed");
         await Program.WpfTestHost.RunAsync(() =>
         {
-            var window = new YMMProjectManager.Presentation.Views.GitHistoryWindow(root, history.StandardOutput);
+            var window = new YMMProjectManager.Presentation.Views.GitHistoryWindow(Path.Combine(folder, "scene.YMMP"), history.StandardOutput);
             try
             {
                 var grid = (System.Windows.Controls.DataGrid)window.FindName("Commits");

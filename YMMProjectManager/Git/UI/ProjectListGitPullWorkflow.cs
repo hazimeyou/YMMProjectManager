@@ -106,7 +106,7 @@ public sealed partial class ProjectListViewModel
     {
         //CSJ,variable=change,変更
         var change = target.ChangesWorktree
-            ? "対象ブランチを更新します。差分がある場合は index と作業ファイルを更新します。"
+            ? "対象ブランチを更新します。差分がある場合は index と作業ファイルを更新します。対象の .ymmp をYMM4で編集中なら、先に閉じてください。"
             : "現在と更新先のコミットは同じです。作業ファイルは更新しません。";
         return $"""
             リポジトリ {target.RepositoryRoot}

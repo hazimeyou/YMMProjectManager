@@ -156,13 +156,16 @@ internal static class SettingsAndDiagnosticsTests
         await Program.RunNamedCaseAsync("Existing settings with a Unicode BOM keep the established JSON format", () =>
         {
             var path = Path.Combine(root, "unicode.json");
-            File.WriteAllText(path, """{"SearchFolders":["素材"]}""", Encoding.Unicode);
+            File.WriteAllText(path, """{"SearchFolders":["素材"],"Future":{"Flags":[1,null]}}""", Encoding.Unicode);
             var settings = new YMMProjectManagerSettings(path);
             Require(settings.GetSearchFolders().Count == 1 &&
                 Path.GetFileName(settings.GetSearchFolders()[0]) == "素材", "Legacy Unicode settings unreadable.");
             Require(settings.SetSearchFolders([newer]), "Save failed.");
             using var json = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(path));
             Require(json.RootElement.GetProperty("SearchFolders")[0].GetString() == newer, "Settings schema changed.");
+            Require(json.RootElement.GetProperty("Future").GetProperty("Flags").GetRawText()
+                .Replace(" ", "").Replace("\r", "").Replace("\n", "") == "[1,null]",
+                "Saving search folders discarded an unknown setting.");
             return Task.CompletedTask;
         });
         await Program.RunNamedCaseAsync("Settings refuse to replace an original with unsupported file attributes", () =>

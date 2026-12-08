@@ -125,7 +125,8 @@ public sealed partial class GitRepository
                 throw new ArgumentException("Select an ordinary Windows path relative to the repository.", nameof(paths));
             //CSJ,variable=full,絶対パス
             var full = Path.GetFullPath(path, directory);
-            if (!full.StartsWith(directory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            var prefix = Path.EndsInDirectorySeparator(directory) ? directory : directory + Path.DirectorySeparatorChar;
+            if (!full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || full.Length == prefix.Length)
                 throw new ArgumentException("Path is outside the repository.", nameof(paths));
             //CSJ,variable=relative,相対
             var relative = Path.GetRelativePath(directory, full).Replace('\\', '/');

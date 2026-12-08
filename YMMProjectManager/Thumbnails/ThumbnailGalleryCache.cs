@@ -86,7 +86,7 @@ internal static class ThumbnailGalleryCache
         }
     }
 
-    private static BitmapSource ReadImage(SafeFileHandle image)
+    internal static BitmapSource ReadImage(SafeFileHandle image)
     {
         var length = RandomAccess.GetLength(image);
         if (length is < 24 or > MaxEncodedBytes)

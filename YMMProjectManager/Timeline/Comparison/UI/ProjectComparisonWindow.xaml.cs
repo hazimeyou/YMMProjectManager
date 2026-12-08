@@ -19,19 +19,18 @@ namespace YMMProjectManager.Presentation.Views;
 
 public partial class ProjectComparisonWindow : Window
 {
-    private static ProjectComparisonWindow? linkedWindow;
     private readonly ProjectComparisonWorkspace workspace;
     private readonly HostSceneComparisonPreview? host;
     private readonly ComparisonTimeRuler ruler = new();
-    private readonly DispatcherTimer? seekPreview;
+    private readonly ComparisonNavigation navigation;
     private readonly UndoRedoManager? hostUndo;
     private CancellationTokenSource? settingsCancellation;
     private bool addingScenes;
     private bool refreshingHost;
     private bool updatingSeek;
+    private bool updatingTimeInput;
+    private bool pendingTimeInput;
     private bool closed;
-    private (Timeline Timeline, int Frame)? pendingHostSeek;
-    private Timeline? observedTimeline;
 
     public ProjectComparisonWindow() : this(new ProjectComparisonWorkspace()) { }
 
@@ -43,11 +42,12 @@ public partial class ProjectComparisonWindow : Window
         DataContext = workspace;
         TimelineRulerHost.Child = ruler;
         ruler.SeekRequested += SetSeekPosition;
-        if (workspace.IsRendererConnected)
-        {
-            seekPreview = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(180) };
-            seekPreview.Tick += OnSeekPreviewTick;
-        }
+        navigation = new ComparisonNavigation(workspace, host, Dispatcher, ReadSceneSelection);
+        navigation.StateChanged += UpdateControls;
+        navigation.TimeChanged += () => UpdateCommonTimeInput();
+        navigation.StatusChanged += status => EditStatus.Text = status;
+        navigation.HostRefreshRequested += RefreshHostChoices;
+        navigation.LinkRevoked += () => LinkSceneSeeks.IsChecked = false;
         if (host is not null)
         {
             hostUndo = host.GetImportTarget()?.UndoRedoManager;
@@ -79,13 +79,12 @@ public partial class ProjectComparisonWindow : Window
 
     private void SelectScene(PreviewComparisonSide side, HostSceneComparisonPreview.Choice? scene)
     {
-        seekPreview?.Stop();
-        pendingHostSeek = null;
+        navigation?.ResetSelection();
         workspace.SetScene(side, scene?.Key, scene?.Duration);
-        ObserveActiveTimeline();
+        navigation?.SelectionChanged();
         EditStatus.Text = workspace.OriginalPath is { } original && original == workspace.CurrentPath
             ? "元と現に異なるSceneを選択してください。" : "";
-        QueueSeekPreview();
+        navigation?.QueueSeekPreview();
     }
 
     private void OnOpenImageComparisonClick(object sender, RoutedEventArgs e) =>
@@ -93,14 +92,14 @@ public partial class ProjectComparisonWindow : Window
 
     private async void OnImportScenesClick(object sender, RoutedEventArgs e)
     {
-        if (host is null || settingsCancellation is not null || workspace.IsRendering) return;
+        if (host is null || settingsCancellation is not null || workspace.IsRendering || navigation.IsMoving) return;
         if (host.GetImportTarget() is not { } target)
         {
             EditStatus.Text = "編集中のプロジェクトが変わりました。比較画面を開き直してください。";
             return;
         }
         var previous = target.Scenes.Timelines;
-        seekPreview?.Stop();
+        navigation.StopSeekPreview();
         var picker = new OpenFileDialog
         {
             Title = "比較元のYMM4プロジェクトを選択",
@@ -206,7 +205,7 @@ public partial class ProjectComparisonWindow : Window
         OriginalScenePicker.ItemsSource = CurrentScenePicker.ItemsSource = adapter.Choices;
         OriginalScenePicker.SelectedItem = adapter.Choices.FirstOrDefault(choice => ReferenceEquals(choice.Scene.Timeline, original));
         CurrentScenePicker.SelectedItem = adapter.Choices.FirstOrDefault(choice => ReferenceEquals(choice.Scene.Timeline, current));
-        seekPreview?.Stop();
+        navigation.StopSeekPreview();
         adapter.Performance = performance;
         try { await workspace.RefreshPreviewAsync(performance, previewReady); }
         finally { adapter.Performance = null; }
@@ -234,9 +233,7 @@ public partial class ProjectComparisonWindow : Window
             return;
         }
         if (closed || host is null || addingScenes) return;
-        seekPreview?.Stop();
-        pendingHostSeek = null;
-        ObserveActiveTimeline();
+        navigation.HostChanged();
         workspace.HostChanged();
         if (refreshingHost) return;
         refreshingHost = true;
@@ -247,6 +244,11 @@ public partial class ProjectComparisonWindow : Window
     {
         refreshingHost = false;
         if (closed || host is null) return;
+        if (navigation.IsWaitingForContext)
+        {
+            navigation.QueueSeekPreview();
+            return;
+        }
         if (host.GetImportTarget() is null)
         {
             EditStatus.Text = "YMM4で開いているプロジェクトが変わりました。比較画面を開き直してください。";
@@ -254,13 +256,17 @@ public partial class ProjectComparisonWindow : Window
             UpdateControls();
             return;
         }
-        var original = (OriginalScenePicker.SelectedItem as HostSceneComparisonPreview.Choice)?.Scene.Timeline;
-        var current = (CurrentScenePicker.SelectedItem as HostSceneComparisonPreview.Choice)?.Scene.Timeline;
-        host.RefreshChoices();
-        OriginalScenePicker.ItemsSource = CurrentScenePicker.ItemsSource = host.Choices;
-        OriginalScenePicker.SelectedItem = host.Choices.FirstOrDefault(choice => ReferenceEquals(choice.Scene.Timeline, original));
-        CurrentScenePicker.SelectedItem = host.Choices.FirstOrDefault(choice => ReferenceEquals(choice.Scene.Timeline, current));
-        QueueSeekPreview();
+        navigation.RefreshChoices(() =>
+        {
+            var (original, current) = ReadSceneSelection();
+            host.RefreshChoices();
+            OriginalScenePicker.ItemsSource = CurrentScenePicker.ItemsSource = host.Choices;
+            OriginalScenePicker.SelectedItem = host.Choices.FirstOrDefault(choice =>
+                ReferenceEquals(choice.Scene.Timeline, original?.Scene.Timeline));
+            CurrentScenePicker.SelectedItem = host.Choices.FirstOrDefault(choice =>
+                ReferenceEquals(choice.Scene.Timeline, current?.Scene.Timeline));
+        });
+        navigation.QueueSeekPreview();
     }
 
     private void UpdateControls()
@@ -272,10 +278,11 @@ public partial class ProjectComparisonWindow : Window
             CommonSeekBar.Value = workspace.CommonSeconds;
             ruler.Show(workspace);
             SectionList.ItemsSource = workspace.Sections;
-            RefreshPreviewButton.IsEnabled = workspace.CanRender && settingsCancellation is null;
-            LinkSceneSeeks.IsEnabled = host is not null && TryGetSelectedScenes(out _, out _);
-            ImportComparisonScenesButton.IsEnabled = host?.GetImportTarget() is not null && settingsCancellation is null && !workspace.IsRendering;
-            CancelPreviewButton.IsEnabled = workspace.CanCancel || seekPreview?.IsEnabled == true ||
+            RefreshPreviewButton.IsEnabled = workspace.CanRender && settingsCancellation is null && navigation?.IsMoving != true;
+            LinkSceneSeeks.IsEnabled = navigation?.CanLink == true;
+            ImportComparisonScenesButton.IsEnabled = host?.GetImportTarget() is not null && settingsCancellation is null &&
+                !workspace.IsRendering && navigation?.IsMoving != true;
+            CancelPreviewButton.IsEnabled = workspace.CanCancel || navigation?.IsPreviewQueued == true || navigation?.IsMoving == true ||
                 settingsCancellation is { IsCancellationRequested: false };
             UpdateSectionButtons();
         }
@@ -291,109 +298,42 @@ public partial class ProjectComparisonWindow : Window
     private void SetSeekPosition(double seconds)
     {
         workspace.Seek(seconds);
-        CommonTimeInput.Text = workspace.CommonTimeLabel;
+        UpdateCommonTimeInput(replaceEdit: true);
         EditStatus.Text = "";
-        pendingHostSeek = null;
-        QueueSeekPreview();
+        navigation?.QueueComparisonLink();
+        navigation?.QueueSeekPreview();
     }
 
-    private void OnLinkSceneSeeksChanged(object sender, RoutedEventArgs e)
+    private void OnCommonTimeInputChanged(object sender, TextChangedEventArgs e)
     {
-        if (closed || host is null) return;
-        pendingHostSeek = null;
-        if (LinkSceneSeeks.IsChecked == true)
-        {
-            if (linkedWindow is { } previous && !ReferenceEquals(previous, this))
-                previous.LinkSceneSeeks.IsChecked = false;
-            linkedWindow = this;
-        }
-        else if (ReferenceEquals(linkedWindow, this)) linkedWindow = null;
-        ObserveActiveTimeline();
+        if (!updatingTimeInput && IsInitialized) pendingTimeInput = true;
     }
 
-    private bool TryGetSelectedScenes(out HostSceneComparisonPreview.Choice original, out HostSceneComparisonPreview.Choice current)
+    internal void UpdateCommonTimeInput(bool replaceEdit = false)
     {
-        original = (OriginalScenePicker.SelectedItem as HostSceneComparisonPreview.Choice)!;
-        current = (CurrentScenePicker.SelectedItem as HostSceneComparisonPreview.Choice)!;
-        return original is not null && current is not null && original.Key != current.Key;
+        if (pendingTimeInput && !replaceEdit) return;
+        pendingTimeInput = false;
+        updatingTimeInput = true;
+        try { CommonTimeInput.Text = workspace.CommonTimeLabel; }
+        finally { updatingTimeInput = false; }
     }
 
-    private void ObserveActiveTimeline()
-    {
-        if (observedTimeline is not null) observedTimeline.PropertyChanged -= OnHostPlayheadChanged;
-        observedTimeline = null;
-        if (!closed && ReferenceEquals(linkedWindow, this) && host?.GetImportTarget() is { } target &&
-            TryGetSelectedScenes(out var original, out var current) &&
-            (ReferenceEquals(target.Timeline, original.Scene.Timeline) || ReferenceEquals(target.Timeline, current.Scene.Timeline)))
-        {
-            observedTimeline = target.Timeline;
-            observedTimeline.PropertyChanged += OnHostPlayheadChanged;
-        }
-    }
+    private (HostSceneComparisonPreview.Choice? Original, HostSceneComparisonPreview.Choice? Current) ReadSceneSelection() =>
+        (OriginalScenePicker.SelectedItem as HostSceneComparisonPreview.Choice,
+            CurrentScenePicker.SelectedItem as HostSceneComparisonPreview.Choice);
 
-    private void OnHostPlayheadChanged(object? sender, PropertyChangedEventArgs e)
-    {
-        if (e.PropertyName != nameof(Timeline.CurrentFrame)) return;
-        if (!Dispatcher.CheckAccess())
-        {
-            _ = Dispatcher.InvokeAsync(() => OnHostPlayheadChanged(sender, e), DispatcherPriority.Background);
-            return;
-        }
-        if (closed || settingsCancellation is not null ||
-            observedTimeline is not { } timeline || !ReferenceEquals(sender, timeline)) return;
-        pendingHostSeek = (timeline, timeline.CurrentFrame);
-        // Wait until dragging or playback frame notifications have settled.
-        seekPreview?.Stop();
-        seekPreview?.Start();
-    }
+    private void OnLinkSceneSeeksChanged(object sender, RoutedEventArgs e) =>
+        navigation?.SetLinked(LinkSceneSeeks.IsChecked == true);
 
-    internal void ApplyPendingLinkedSeek()
-    {
-        var requestedHost = pendingHostSeek;
-        pendingHostSeek = null;
-        if (requestedHost is not { } request || !ReferenceEquals(linkedWindow, this) ||
-            host is null || !TryGetSelectedScenes(out var original, out var current) ||
-            !ReferenceEquals(TimelineContextService.Timeline, request.Timeline) ||
-            request.Timeline.CurrentFrame != request.Frame || !host.TryResolveSeek(original, current, out var sources)) return;
-
-        var side = ReferenceEquals(request.Timeline, original.Scene.Timeline) ? PreviewComparisonSide.A : PreviewComparisonSide.B;
-        var time = workspace.TimeFromSceneFrame(sources, side, request.Frame);
-        if (time is null || workspace.Align(sources, time.Value).Error != PreviewComparisonError.None)
-        {
-            EditStatus.Text = "連動先の時刻を一つに決められません。シーンの長さとオフセットを確認してください。";
-            return;
-        }
-
-        workspace.SetCommonTime(time.Value);
-        CommonTimeInput.Text = workspace.CommonTimeLabel;
-        EditStatus.Text = "";
-    }
-
-    private void QueueSeekPreview()
-    {
-        if (seekPreview is null) return;
-        seekPreview.Stop();
-        if (workspace.OriginalPath is { } original && workspace.CurrentPath is { } current && original != current)
-            seekPreview.Start();
-        UpdateControls();
-    }
-
-    private async void OnSeekPreviewTick(object? sender, EventArgs e)
-    {
-        if (closed || workspace.IsRendering || settingsCancellation is not null) return;
-        seekPreview?.Stop();
-        ApplyPendingLinkedSeek();
-        if (workspace.CanRender) await workspace.RefreshPreviewAsync();
-        else UpdateControls();
-    }
+    internal Task ApplyPendingLinkedSeekAsync() => navigation.ApplyPendingLinkedSeekAsync();
 
     private void OnApplyTimeClick(object sender, RoutedEventArgs e) =>
         ApplyEdit(() =>
         {
             workspace.SetCommonTime(ReadTime(CommonTimeInput.Text, nonnegative: true));
-            CommonTimeInput.Text = workspace.CommonTimeLabel;
-            pendingHostSeek = null;
-            QueueSeekPreview();
+            UpdateCommonTimeInput(replaceEdit: true);
+            navigation.QueueComparisonLink();
+            navigation.QueueSeekPreview();
         });
 
     private void OnApplyFixedClick(object sender, RoutedEventArgs e) =>
@@ -401,7 +341,7 @@ public partial class ProjectComparisonWindow : Window
         {
             workspace.SetDefaultOffset(ReadTime(FixedOffsetInput.Text));
             FixedOffsetInput.Text = ProjectComparisonWorkspace.FormatTime(workspace.DefaultOffset, signed: true);
-            QueueSeekPreview();
+            navigation.QueueSeekPreview();
         });
 
     private void OnSectionSelected(object sender, SelectionChangedEventArgs e)
@@ -433,7 +373,7 @@ public partial class ProjectComparisonWindow : Window
                 ReadTime(SectionOffsetInput.Text));
             workspace.SetSection(previous, section);
             SectionList.SelectedItem = section;
-            QueueSeekPreview();
+            navigation.QueueSeekPreview();
         });
 
     private void OnRemoveSectionClick(object sender, RoutedEventArgs e)
@@ -442,24 +382,16 @@ public partial class ProjectComparisonWindow : Window
             ApplyEdit(() =>
             {
                 workspace.RemoveSection(selected);
-                QueueSeekPreview();
+                navigation.QueueSeekPreview();
             });
     }
 
-    private async void OnRefreshPreviewClick(object sender, RoutedEventArgs e)
-    {
-        if (settingsCancellation is not null) return;
-        seekPreview?.Stop();
-        EditStatus.Text = "";
-        ApplyPendingLinkedSeek();
-        await workspace.RefreshPreviewAsync();
-    }
+    private async void OnRefreshPreviewClick(object sender, RoutedEventArgs e) =>
+        await navigation.RefreshPreviewAsync();
 
     private void OnCancelClick(object sender, RoutedEventArgs e)
     {
-        if (workspace.CanCancel) workspace.CancelPreview();
-        seekPreview?.Stop();
-        pendingHostSeek = null;
+        navigation.Cancel();
         settingsCancellation?.Cancel();
         UpdateControls();
     }
@@ -501,15 +433,15 @@ public partial class ProjectComparisonWindow : Window
             await workspace.LoadTimingAsync(path, token);
             if (closed) return;
             FixedOffsetInput.Text = ProjectComparisonWorkspace.FormatTime(workspace.DefaultOffset, signed: true);
-            QueueSeekPreview();
+            navigation.QueueSeekPreview();
         }, "比較設定を読み込みました。");
 
     private async Task RunFileOperationAsync(Func<CancellationToken, Task> operation, string success, string? importFailure = null)
     {
-        if (closed || settingsCancellation is not null) return;
-        pendingHostSeek = null;
+        if (closed || settingsCancellation is not null || navigation.IsMoving) return;
         using var cancellation = new CancellationTokenSource();
         settingsCancellation = cancellation;
+        navigation.SetFileOperationInProgress(true);
         UpdateControls();
         EditStatus.Text = "";
         try
@@ -534,6 +466,7 @@ public partial class ProjectComparisonWindow : Window
         finally
         {
             settingsCancellation = null;
+            navigation.SetFileOperationInProgress(false);
             if (!closed) UpdateControls();
         }
     }
@@ -563,9 +496,7 @@ public partial class ProjectComparisonWindow : Window
     private void OnClosed(object? sender, EventArgs e)
     {
         closed = true;
-        if (ReferenceEquals(linkedWindow, this)) linkedWindow = null;
-        ObserveActiveTimeline();
-        seekPreview?.Stop();
+        navigation.Dispose();
         workspace.PropertyChanged -= OnWorkspaceChanged;
         TimelineContextService.InfoChanged -= OnHostChanged;
         if (hostUndo is not null)

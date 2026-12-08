@@ -63,7 +63,7 @@ public static class AssetManifestStore
         }
         //CSJ,variable=manifest,目録
         var manifest = new AssetManifest(1, parent?.ProjectId ?? projectId ?? Guid.NewGuid(), name, Guid.NewGuid(),
-            parent?.RevisionId, parent?.VerifiedAtUtc ?? verifiedAtUtc, merged);
+            parent?.RevisionId, verifiedAtUtc, merged);
         Validate(manifest);
         return manifest;
     }
@@ -133,7 +133,7 @@ public static class AssetManifestStore
         //CSJ,variable=directory,ディレクトリ
         var directory = Path.GetDirectoryName(destination)!;
         //CSJ,variable=fence,整合性境界
-        using var fence = OwnedFilePublication.DirectoryFence.Open(directory);
+        using var fence = OwnedFilePublication.DirectoryFence.Open(directory, enforceShare: true);
         //CSJ,variable=temporary,一時
         var temporary = Path.Combine(directory, $".asset-manifest-pending-{Guid.NewGuid():N}.tmp");
         //CSJ,variable=stream,ストリーム

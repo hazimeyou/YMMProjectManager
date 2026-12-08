@@ -2,12 +2,21 @@
 
 対象は [仕様書の基準HEAD](README.md) のGit管理下にある製品C#。構文解析で宣言箇所を採取した。
 
-**全346型、382宣言。** class 168件、record class 110件、record struct 18件、struct 19件、enum 23件、interface 8件。
+**基準HEADで全346型、382宣言。** class 168件、record class 110件、record struct 18件、struct 19件、enum 23件、interface 8件。
 
 - public・internal・private、入れ子、partialを含む。partialは完全名で一行にまとめ、下に全宣言を示す。
 - クラス、record、struct、interface、enum、delegateが対象。コンパイラーやWPFで自動生成される型と外部DLLの型は範囲外。
 - 分野は主宣言の場所。複数機能にまたがるpartialについては、全宣言から各コマンド・処理へ辿れる。
 - 役割には旧版互換・未接続の実装も含む。画面での利用可否と検証範囲は [機能索引](README.md#機能索引) を参照。
+
+## 一覧保存と再リンクの現行配置
+
+作業ブランチ `codex/ymmpm-scene-seek-sync` で追加した内部型とpartial宣言を示す。上記の件数は基準HEADでの集計。下の「素材再リンク」の各型は移動後のファイルへリンクしている。
+
+| 型 | 役割 | コード |
+| --- | --- | --- |
+| `YMMProjectManager.Infrastructure.ProjectListSaveSession`（internal） | 画面ごとに直前の下書きパスを保持する。通常保存では後続の下書きを記録し、公開時に一覧と下書きを結び付ける。 | [ProjectListSaveSession.cs](../../YMMProjectManager/ProjectList/ProjectListSaveSession.cs) |
+| `YMMProjectManager.Presentation.ViewModels.ProjectListViewModel`（既存型のpartial宣言） | 一覧の保存・再試行、競合回復、未保存状態と退避をまとめる。 | [ProjectListSaveWorkflow.cs](../../YMMProjectManager/ProjectList/UI/ProjectListSaveWorkflow.cs) |
 
 ## 分野と型数
 
@@ -98,7 +107,7 @@
 | `YMMProjectManager.Infrastructure.ProjectListReplacement.StreamFindHandle` | class / private | ストリーム検索ハンドル | `ReleaseHandle` | [ProjectListReplacement.cs L277](../../YMMProjectManager/ProjectList/ProjectListReplacement.cs#L277) |
 | `YMMProjectManager.Infrastructure.ProjectListReplacement.StreamInfo` | struct / private | ストリーム情報 | `Name` | [ProjectListReplacement.cs L268](../../YMMProjectManager/ProjectList/ProjectListReplacement.cs#L268) |
 | `YMMProjectManager.Presentation.ViewModels.ProjectListViewModel` | class / public partial | 一覧、選択、未保存と回復の状態を持ち、機能別のコマンドと利用者確認をまとめる | `RetryProjectListSaveCommand`、`AssignLegacyProjectIdCommand`、`AssociateLegacyMetadataCommand`、`RecoverIdentityCommand`、`RecoverProjectListCommand`、`ExportRecoverySnapshotCommand`、`ExportRecoveryScreenCommand` ほか | [ProjectListViewModel.cs L24](../../YMMProjectManager/ProjectList/UI/ProjectListViewModel.cs#L24)、ほか19宣言 |
-| `YMMProjectManager.Presentation.ViewModels.ProjectListViewModel.PendingIdentity` | record class / private | 保留識別情報 | `Path`、`Id`、`Fingerprint`、`Evidence` | [ProjectListViewModel.cs L658](../../YMMProjectManager/ProjectList/UI/ProjectListViewModel.cs#L658) |
+| `YMMProjectManager.Presentation.ViewModels.ProjectListViewModel.PendingIdentity` | record class / private | 保留識別情報 | `Path`、`Id`、`Fingerprint`、`Evidence` | [ProjectListViewModel.cs L660](../../YMMProjectManager/ProjectList/UI/ProjectListViewModel.cs#L660) |
 | `YMMProjectManager.Presentation.Views.ProjectListConflictReview` | class / internal | 一覧の競合を画面で確認し、利用者が選択した解決値を返す | `AllDecisionsMade`、`Decisions`、`ChooseCurrent`、`Label`、`ShowSelection`、`Alternative`、`ValueBox` | [ProjectListConflictReview.cs L8](../../YMMProjectManager/ProjectList/UI/ProjectListConflictReview.cs#L8) |
 
 ## Project Identityと関連付け
@@ -160,20 +169,20 @@
 | `YMMProjectManager.Infrastructure.AssetRelinkRecovery.VerifiedFileLease` | class / private | 照合済みファイルの読み取り保持 | `fence`、`stream`、`Stream`、`DisposeAsync` | [AssetRelinkRecovery.cs L420](../../YMMProjectManager/Relinking/AssetRelinkRecovery.cs#L420) |
 | `YMMProjectManager.Infrastructure.Relink.RelinkCandidateVerifier` | class / internal | 候補素材の元名、完全SHA-256、実体を照合する | `MaxReviewCandidates`、`SnapshotRows`、`HashSelectedAsync`、`CompareExpectedAsync` | [RelinkCandidateVerifier.cs L7](../../YMMProjectManager/Relinking/RelinkCandidateVerifier.cs#L7) |
 | `YMMProjectManager.Infrastructure.Relink.RelinkCandidateVerifier.CandidateReadLocks` | class / internal | 候補の読み取りロック | `Dispose` | [RelinkCandidateVerifier.cs L11](../../YMMProjectManager/Relinking/RelinkCandidateVerifier.cs#L11) |
-| `YMMProjectManager.Infrastructure.Relink.RelinkDocumentContext` | class / public | 確認した入力文書と版の証拠を保持し、変更を検出する | `YmmpPath`、`OriginalJsonText`、`Rows`、`OriginalBytes` | [YmmpMediaRelinker.cs L191](../../YMMProjectManager/Relinking/YmmpMediaRelinker.cs#L191) |
+| `YMMProjectManager.Infrastructure.Relink.RelinkDocumentContext` | class / public | 確認した入力文書と版の証拠を保持し、変更を検出する | `YmmpPath`、`OriginalJsonText`、`Rows`、`OriginalBytes` | [RelinkModels.cs L186](../../YMMProjectManager/Relinking/RelinkModels.cs#L186) |
 | `YMMProjectManager.Infrastructure.Relink.RelinkJsonUpdate` | class / internal | 承認したJSON位置と元値を照合して対象のパスだけを更新する | `Apply`、`Collect`、`EnsureSupported` | [RelinkJsonUpdate.cs L8](../../YMMProjectManager/Relinking/RelinkJsonUpdate.cs#L8) |
 | `YMMProjectManager.Infrastructure.Relink.RelinkJsonUpdate.Target` | record struct / private | 対象 | `Start`、`Length`、`Path`、`DirectItem` | [RelinkJsonUpdate.cs L11](../../YMMProjectManager/Relinking/RelinkJsonUpdate.cs#L11) |
-| `YMMProjectManager.Infrastructure.Relink.RelinkResult` | class / public | 再リンク結果 | `ScannedFilePathCount`、`MissingCount`、`UpdatedCount`、`AmbiguousCount`、`NotFoundCount`、`SkippedCount`、`FailedCount` ほか | [YmmpMediaRelinker.cs L170](../../YMMProjectManager/Relinking/YmmpMediaRelinker.cs#L170) |
-| `YMMProjectManager.Infrastructure.Relink.RelinkRow` | class / public | 再リンク行 | `RowIndex`、`TypeHint`、`OriginalPath`、`FileName`、`Extension`、`Candidates`、`Status` ほか | [YmmpMediaRelinker.cs L30](../../YMMProjectManager/Relinking/YmmpMediaRelinker.cs#L30) |
-| `YMMProjectManager.Infrastructure.Relink.RelinkRowUpdate` | class / public | 再リンク行更新 | `RowIndex`、`Status`、`SelectedCandidate`、`Candidates`、`Message` | [YmmpMediaRelinker.cs L136](../../YMMProjectManager/Relinking/YmmpMediaRelinker.cs#L136) |
-| `YMMProjectManager.Infrastructure.Relink.RelinkSaveService` | class / public | 承認済みの参照変更を別名PFへ出力し、成果を検証する | `SaveAsAsync`、`SaveAsCoreAsync`、`WritePreparedStageAsync`、`SaveAsync`、`StagePreparedAsync` | [YmmpMediaRelinker.cs L634](../../YMMProjectManager/Relinking/YmmpMediaRelinker.cs#L634) |
-| `YMMProjectManager.Infrastructure.Relink.RelinkScanService` | class / public | 素材リンクの調査 | `ScanAsync`、`ScanForStrictRelinkAsync`、`ScanCoreAsync`、`ReadSelectedProjectAsync`、`CollectFilePathNodes`、`GetTypeHint` | [YmmpMediaRelinker.cs L204](../../YMMProjectManager/Relinking/YmmpMediaRelinker.cs#L204) |
-| `YMMProjectManager.Infrastructure.Relink.RelinkScanService.FilePathNode` | record class / private | ファイルパスノード | `Path`、`TypeHint`、`FileName`、`Extension` | [YmmpMediaRelinker.cs L392](../../YMMProjectManager/Relinking/YmmpMediaRelinker.cs#L392) |
-| `YMMProjectManager.Infrastructure.Relink.RelinkSearchExecutionResult` | class / public | 再リンク検索の実行結果 | `Summary`、`Updates` | [YmmpMediaRelinker.cs L161](../../YMMProjectManager/Relinking/YmmpMediaRelinker.cs#L161) |
-| `YMMProjectManager.Infrastructure.Relink.RelinkSearchInputRow` | class / public | 再リンク検索入力行 | `RowIndex`、`TypeHint`、`OriginalPath`、`FileName`、`Extension`、`CurrentStatus` | [YmmpMediaRelinker.cs L119](../../YMMProjectManager/Relinking/YmmpMediaRelinker.cs#L119) |
-| `YMMProjectManager.Infrastructure.Relink.RelinkSearchProgressInfo` | class / public | 再リンク検索進捗情報 | `Done`、`Total`、`CurrentFileName` | [YmmpMediaRelinker.cs L151](../../YMMProjectManager/Relinking/YmmpMediaRelinker.cs#L151) |
-| `YMMProjectManager.Infrastructure.Relink.RelinkSearchService` | class / public | 許可された検索先で候補を探し、判定と進捗を返す | `ExecuteAsync`、`BuildCandidateIndexAsync`、`EnumerateFilesSafe` | [YmmpMediaRelinker.cs L402](../../YMMProjectManager/Relinking/YmmpMediaRelinker.cs#L402) |
-| `YMMProjectManager.Infrastructure.Relink.RelinkStatus` | enum / public | 再リンク状態 | `Existing`、`Missing`、`Updated`、`Ambiguous`、`NotFound`、`Failed` | [YmmpMediaRelinker.cs L14](../../YMMProjectManager/Relinking/YmmpMediaRelinker.cs#L14) |
+| `YMMProjectManager.Infrastructure.Relink.RelinkResult` | class / public | 再リンク結果 | `ScannedFilePathCount`、`MissingCount`、`UpdatedCount`、`AmbiguousCount`、`NotFoundCount`、`SkippedCount`、`FailedCount` ほか | [RelinkModels.cs L165](../../YMMProjectManager/Relinking/RelinkModels.cs#L165) |
+| `YMMProjectManager.Infrastructure.Relink.RelinkRow` | class / public | 再リンク行 | `RowIndex`、`TypeHint`、`OriginalPath`、`FileName`、`Extension`、`Candidates`、`Status` ほか | [RelinkModels.cs L24](../../YMMProjectManager/Relinking/RelinkModels.cs#L24) |
+| `YMMProjectManager.Infrastructure.Relink.RelinkRowUpdate` | class / public | 再リンク行更新 | `RowIndex`、`Status`、`SelectedCandidate`、`Candidates`、`Message` | [RelinkModels.cs L131](../../YMMProjectManager/Relinking/RelinkModels.cs#L131) |
+| `YMMProjectManager.Infrastructure.Relink.RelinkSaveService` | class / public | 承認済みの参照変更を別名PFへ出力し、成果を検証する | `SaveAsAsync`、`SaveAsCoreAsync`、`WritePreparedStageAsync`、`SaveAsync`、`StagePreparedAsync` | [RelinkSaveService.cs L8](../../YMMProjectManager/Relinking/RelinkSaveService.cs#L8) |
+| `YMMProjectManager.Infrastructure.Relink.RelinkScanService` | class / public | 素材リンクの調査 | `ScanAsync`、`ScanForStrictRelinkAsync`、`ScanCoreAsync`、`ReadSelectedProjectAsync`、`CollectFilePathNodes`、`GetTypeHint` | [RelinkScanService.cs L8](../../YMMProjectManager/Relinking/RelinkScanService.cs#L8) |
+| `YMMProjectManager.Infrastructure.Relink.RelinkScanService.FilePathNode` | record class / private | ファイルパスノード | `Path`、`TypeHint`、`FileName`、`Extension` | [RelinkScanService.cs L208](../../YMMProjectManager/Relinking/RelinkScanService.cs#L208) |
+| `YMMProjectManager.Infrastructure.Relink.RelinkSearchExecutionResult` | class / public | 再リンク検索の実行結果 | `Summary`、`Updates` | [RelinkModels.cs L156](../../YMMProjectManager/Relinking/RelinkModels.cs#L156) |
+| `YMMProjectManager.Infrastructure.Relink.RelinkSearchInputRow` | class / public | 再リンク検索入力行 | `RowIndex`、`TypeHint`、`OriginalPath`、`FileName`、`Extension`、`CurrentStatus` | [RelinkModels.cs L114](../../YMMProjectManager/Relinking/RelinkModels.cs#L114) |
+| `YMMProjectManager.Infrastructure.Relink.RelinkSearchProgressInfo` | class / public | 再リンク検索進捗情報 | `Done`、`Total`、`CurrentFileName` | [RelinkModels.cs L146](../../YMMProjectManager/Relinking/RelinkModels.cs#L146) |
+| `YMMProjectManager.Infrastructure.Relink.RelinkSearchService` | class / public | 許可された検索先で候補を探し、判定と進捗を返す | `ExecuteAsync`、`BuildCandidateIndexAsync`、`EnumerateFilesSafe` | [RelinkSearchService.cs L6](../../YMMProjectManager/Relinking/RelinkSearchService.cs#L6) |
+| `YMMProjectManager.Infrastructure.Relink.RelinkStatus` | enum / public | 再リンク状態 | `Existing`、`Missing`、`Updated`、`Ambiguous`、`NotFound`、`Failed` | [RelinkModels.cs L8](../../YMMProjectManager/Relinking/RelinkModels.cs#L8) |
 | `YMMProjectManager.Infrastructure.Relink.TimelineMediaRelinkService` | class / public | 編集中のTimeline、対象項目、パス、レビュー状態を照合する。直接反映は停止中 | `Scan`、`Save`、`IsCurrentReview`、`MatchesReview` | [TimelineMediaRelinkService.cs L29](../../YMMProjectManager/Relinking/TimelineMediaRelinkService.cs#L29) |
 | `YMMProjectManager.Infrastructure.Relink.TimelineRelinkContext` | class / public | タイムライン再リンクコンテキスト | `ScannedTimeline`、`Info`、`Targets`、`Rows` | [TimelineMediaRelinkService.cs L17](../../YMMProjectManager/Relinking/TimelineMediaRelinkService.cs#L17) |
 | `YMMProjectManager.Infrastructure.Relink.TimelineRelinkTarget` | class / public | タイムライン再リンク対象 | `RowIndex`、`Item` | [TimelineMediaRelinkService.cs L8](../../YMMProjectManager/Relinking/TimelineMediaRelinkService.cs#L8) |
@@ -324,7 +333,7 @@
 | `YMMProjectManager.Application.PreviewComparison.SceneRenderResponse` | record struct / internal | 描画元の借用画素行とstride、要求との対応を照合する応答 | `OperationId`、`ObservedSnapshot`、`FrameIndex`、`Width`、`Height`、`Stride`、`Format` ほか | [SceneCapturedFrame.cs L5](../../YMMProjectManager/Timeline/Comparison/SceneCapturedFrame.cs#L5) |
 | `YMMProjectManager.Application.PreviewComparison.SceneSnapshot` | record struct / internal | ホストが発行・再観測するScene識別の証拠を保持する | `HostSessionId`、`ProjectId`、`ProjectRevisionId`、`SceneId`、`SceneLifetimeId`、`Source`、`CheckObserved` ほか | [SceneComparisonPlan.cs L5](../../YMMProjectManager/Timeline/Comparison/SceneComparisonPlan.cs#L5) |
 | `YMMProjectManager.Infrastructure.TimelineContextService` | class / public | タイムラインコンテキストサービス | `Info`、`Timeline` | [TimelineContextService.cs L7](../../YMMProjectManager/Timeline/TimelineContextService.cs#L7) |
-| `YMMProjectManager.Presentation.Views.ProjectComparisonWindow` | class / public partial | 比較PFの選択、共通シーク、時間差の編集・保存・読込、左右表示を扱う | `SaveSection`、`SaveTimingAsync`、`LoadTimingAsync`、`RunFileOperationAsync`、`ApplyEdit`、`ReadTime`、`OnSelectOriginalClick` ほか | [ProjectComparisonWindow.xaml.cs L11](../../YMMProjectManager/Timeline/Comparison/UI/ProjectComparisonWindow.xaml.cs#L11) |
+| `YMMProjectManager.Presentation.Views.ProjectComparisonWindow` | class / public partial | 比較PFの選択、共通シーク、時間差の編集・保存・読込、左右表示を扱う | `SaveSection`、`SaveTimingAsync`、`LoadTimingAsync`、`RunFileOperationAsync`、`ApplyEdit`、`ReadTime`、`OnSelectOriginalClick` ほか | [ProjectComparisonWindow.xaml.cs L20](../../YMMProjectManager/Timeline/Comparison/UI/ProjectComparisonWindow.xaml.cs#L20) |
 | `YMMProjectManager.TimeLineSeek` | class / public | 時刻行フレーム移動 | `CreateCurrent`、`TryInvokeSeekCommand`、`TryInvokeSeekByWindowCommand`、`ResolveWindowSeekCommand`、`ResolveSeekCommandAndMethod`、`ResolveCommandSettingsTypes`、`TryResolveSeekFromCommandSettings` ほか | [TimeLineSeek.cs L14](../../YMMProjectManager/Timeline/TimeLineSeek.cs#L14) |
 
 ## サムネイル・診断・キャッシュ
@@ -383,8 +392,8 @@
 | `YMMProjectManager.Infrastructure.Output.ThumbnailCachePublication.VerifiedFrames` | class / private | 公開判定まで開いて保持する画像と検証結果 | `Open`、`Bytes`、`Dispose` | [ThumbnailCachePublication.cs L247](../../YMMProjectManager/Thumbnails/ThumbnailCachePublication.cs#L247) |
 | `YMMProjectManager.Infrastructure.Output.ThumbnailGalleryCache` | class / internal | 対象PFを照合し、保存済み画像を上限検査後に表示用へ変換する | `ReadAsync`、`ReadPinnedAsync`、`ReadImage`、`MaxEncodedBytes`、`MaxInputDimension`、`MaxDisplayDimension`、`HasReceipt` | [ThumbnailGalleryCache.cs L12](../../YMMProjectManager/Thumbnails/ThumbnailGalleryCache.cs#L12) |
 | `YMMProjectManager.Infrastructure.Output.ThumbnailGalleryFrame` | record class / internal | ギャラリーのフレーム順序と画像 | `Number`、`Image` | [ThumbnailGalleryCache.cs L10](../../YMMProjectManager/Thumbnails/ThumbnailGalleryCache.cs#L10) |
-| `YMMProjectManager.Infrastructure.Output.ThumbnailImageLoader` | class / public | サムネイル PNG を WPF で表示可能な ImageSource として非同期読み込みします | `LoadAsync`、`LoadCoreAsync` | [ThumbnailImageLoader.cs L14](../../YMMProjectManager/Thumbnails/ThumbnailImageLoader.cs#L14) |
-| `YMMProjectManager.Infrastructure.Output.ThumbnailImageLoader.CacheEntry` | record class / private | キャッシュ項目 | `LastWriteUtc`、`Loader` | [ThumbnailImageLoader.cs L80](../../YMMProjectManager/Thumbnails/ThumbnailImageLoader.cs#L80) |
+| `YMMProjectManager.Infrastructure.Output.ThumbnailImageLoader` | class / public | サムネイルPNGをWPFで表示できる画像として非同期で読み込む | `LoadAsync`、`LoadCoreAsync` | [ThumbnailImageLoader.cs L12](../../YMMProjectManager/Thumbnails/ThumbnailImageLoader.cs#L12) |
+| `YMMProjectManager.Infrastructure.Output.ThumbnailImageLoader.CacheEntry` | record class / private（基準HEADのみ） | 旧版で最終更新日時と画像読込タスクを保持。現行の読込処理はファイルを開いて画像を検証する | `LastWriteUtc`、`Loader` | [現行の読込処理](../../YMMProjectManager/Thumbnails/ThumbnailImageLoader.cs#L24) |
 | `YMMProjectManager.Infrastructure.Output.ThumbnailSequenceFrameRenderer` | class / public | 任意サイズの BGRA32 フレームを、一覧表示用の 64x36 PNG へ縮小保存します | `SaveThumbnailPng`、`SaveBlankPng`、`RenderThumbnailPixels`、`SavePng`、`ThumbnailWidth`、`ThumbnailHeight`、`BytesPerPixel` | [ThumbnailSequenceFrameRenderer.cs L12](../../YMMProjectManager/Thumbnails/ThumbnailSequenceFrameRenderer.cs#L12) |
 | `YMMProjectManager.Infrastructure.Output.TimelineDurationProbeResult` | class / public | タイムライン長さ調査結果 | `Success`、`CurrentFrame`、`LastFrame`、`MethodUsed`、`FailureReason`、`CandidateProperties`、`DurationMs` | [TimelineDurationProbeService.cs L388](../../YMMProjectManager/Thumbnails/TimelineDurationProbeService.cs#L388) |
 | `YMMProjectManager.Infrastructure.Output.TimelineDurationProbeService` | class / public | タイムライン長の診断出力 | `WriteTimelineDurationProbeAsync`、`TryResolveLastFrame`、`TryResolveFromVideoInfo`、`TryResolveFromItems`、`TryReadIntLikeProperty`、`TryReadTimeSpanProperty`、`TryConvertToInt` ほか | [TimelineDurationProbeService.cs L10](../../YMMProjectManager/Thumbnails/TimelineDurationProbeService.cs#L10) |

@@ -97,6 +97,7 @@ public static class AssetRevisionSeries
         token.ThrowIfCancellationRequested();
         //CSJ,variable=staging,準備領域
         using var staging = OwnedStagingDirectory.Reserve(parent, ".asset-import-");
+        var published = false;
         try
         {
             foreach (var (revisionId, bytes) in contents)
@@ -122,13 +123,11 @@ public static class AssetRevisionSeries
             }
 
             beforePublication?.Invoke(staging.Path);
-            token.ThrowIfCancellationRequested();
-            var staged = await ReadNodesAsync(staging.Path, token).ConfigureAwait(false);
-            if (Directory.EnumerateFileSystemEntries(staging.Path).Take(history.Count + 1).Count() != history.Count ||
-                staged.Count != history.Count || staged.Any(pair => !history.TryGetValue(pair.Key, out var expected) ||
-                    pair.Value.Hash != expected.Hash))
-                throw new InvalidDataException("The imported history differs from the explicitly selected revisions.");
+            await VerifyCopyAsync(staging.Path).ConfigureAwait(false);
             staging.Publish(destination, token);
+            published = true;
+            using var publishedFence = OwnedFilePublication.DirectoryFence.Open(destination, enforceShare: true);
+            await VerifyCopyAsync(destination).ConfigureAwait(false);
             return graph;
         }
         catch (Exception ex)
@@ -136,11 +135,23 @@ public static class AssetRevisionSeries
             // The temporary directory can contain externally changed files. Leave them for diagnosis.
             try
             {
-                if (staging.CheckRecoveryPath() is { } retained) ex.Data[RetainedImportPath] = retained;
+                if (published) ex.Data[RetainedImportPath] = destination;
+                else if (staging.CheckRecoveryPath() is { } retained) ex.Data[RetainedImportPath] = retained;
             }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }
             throw;
+        }
+
+        async Task VerifyCopyAsync(string path)
+        {
+            token.ThrowIfCancellationRequested();
+            using var pins = new RevisionReadPins();
+            var copy = await ReadNodesAsync(path, token, pins).ConfigureAwait(false);
+            if (Directory.EnumerateFileSystemEntries(path).Take(history.Count + 1).Count() != history.Count ||
+                copy.Count != history.Count || copy.Any(pair => !history.TryGetValue(pair.Key, out var expected) ||
+                    pair.Value.Hash != expected.Hash))
+                throw new InvalidDataException("The imported history differs from the explicitly selected revisions.");
         }
     }
 
@@ -352,7 +363,9 @@ public static class AssetRevisionSeries
         else if (!SameTips(graph.Heads, observedTips))
             throw new InvalidDataException("The revision branches changed; inspect them before updating.");
         if (!graph.Heads.Contains(expected)) throw new InvalidDataException("The selected revision is no longer a branch tip.");
-        if (nodes.Count >= MaxRevisions || nodes.Values.Sum(node => node.ByteCount) + SerializeRevision(next).Length > MaxHistoryBytes)
+        var nextSize = SerializeRevision(next).Length;
+        if (nextSize > MaxManifestBytes || nodes.Count >= MaxRevisions ||
+            nodes.Values.Sum(node => node.ByteCount) + nextSize > MaxHistoryBytes)
             throw new InvalidDataException("The revision history exceeds the storage limit.");
         token.ThrowIfCancellationRequested();
         // A refused or busy series must leave a prepared output unpublished. If writing the revision fails,

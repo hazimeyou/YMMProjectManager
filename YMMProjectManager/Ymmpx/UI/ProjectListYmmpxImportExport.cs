@@ -54,7 +54,7 @@ public sealed partial class ProjectListViewModel
         if (parent.ShowDialog() != true) return;
         //CSJ,variable=destination,格納先
         var destination = Path.Combine(parent.FolderName, Path.GetFileNameWithoutExtension(bundle.FileName));
-        if (MessageBox.Show($"次の場所に新しいフォルダーを作成します。\n{destination}\n\n新しい受け渡し用YMMPXは、同じフォルダーの ymmpm-transfer.json と照合します。従来のYMMPXでは素材名とSHA-256の一致は証明できません。",
+        if (MessageBox.Show($"次の場所に新しいフォルダーを作成します。\n{destination}\n\n旧PMの受け渡し形式は、同じフォルダーの ymmpm-transfer.json と照合します。標準YMMPXには元の素材名とSHA-256を照合するための副目録がありません。",
             "ymmpx 展開", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
 
         BundleStatus = "ymmpx を展開中...";

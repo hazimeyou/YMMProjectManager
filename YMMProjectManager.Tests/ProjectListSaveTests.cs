@@ -356,6 +356,7 @@ internal static class ProjectListSaveTests
         await File.WriteAllTextAsync(copyPath, "existing synthetic data");
         await Expect<IOException>(() => copyRepo.SaveNewCopyAsync(legacyLink));
         Check(await File.ReadAllTextAsync(copyPath) == "existing synthetic data", "recovery copy overwrote existing file");
+        Check(!Directory.EnumerateFiles(root, "recovery-copy.json.tmp-*").Any(), "failed export left its temporary copy");
         //CSJ,variable=newCopyPath,新規コピーパス
         var newCopyPath = Path.Combine(root, "recovery-new.json"); var newCopy = new JsonProjectRepository(logger, newCopyPath);
         await newCopy.SaveNewCopyAsync(legacyLink); Check((await newCopy.LoadAsync()).Projects.Count == 1, "recovery copy did not reload");

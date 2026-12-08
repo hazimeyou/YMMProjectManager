@@ -75,7 +75,7 @@ public static class AssetInventory
         //CSJ,variable=results,結果一覧
         var results = new List<AssetReference>();
         //CSJ,variable=prefix,接頭辞
-        var prefix = Path.TrimEndingDirectorySeparator(directory) + Path.DirectorySeparatorChar;
+        var prefix = Path.EndsInDirectorySeparator(directory) ? directory : directory + Path.DirectorySeparatorChar;
         //CSJ,variable=reference,参照
         foreach (var reference in paths)
         {
@@ -336,7 +336,8 @@ public static class AssetInventory
         var root = Path.GetFullPath(projectDirectory);
         //CSJ,variable=full,絶対パス
         var full = Path.GetFullPath(relativePath, root);
-        if (!full.StartsWith(Path.TrimEndingDirectorySeparator(root) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+        var prefix = Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar;
+        if (!full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) || full.Length == prefix.Length)
             throw new ArgumentException("Asset path escapes the project directory.", nameof(relativePath));
         for (var ancestor = new DirectoryInfo(root); ancestor is not null; ancestor = ancestor.Parent)
             if ((File.GetAttributes(ancestor.FullName) & FileAttributes.ReparsePoint) != 0)

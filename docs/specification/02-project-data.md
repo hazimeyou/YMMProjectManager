@@ -12,7 +12,7 @@
 | 開く | 「開く」または行をダブルクリックする。選択PFを検証してWindowsの関連付けで開き、最終アクセス日時を保存する。 | 開けないパスは理由を表示する。保存済みPFを対象にする。 |
 | 並び・リンク | 一覧は登録の順序を保存する。データモデルは表示名、ピン、フォルダー、関連YMMPの役割・メモも保持し、保存と回復で扱う。 | 現行の一覧画面で公開される主操作は追加・削除・開く。データモデルにあるフィールドを編集できる専用UIが揃っているとは扱わない。 |
 
-根拠は [一覧の画面](../../YMMProjectManager/Presentation/Views/ProjectListView.xaml#L20)、[ドラッグとダブルクリック](../../YMMProjectManager/Presentation/Views/ProjectListView.xaml.cs#L42)、[読込・登録・削除・起動処理](../../YMMProjectManager/ProjectList/UI/ProjectListViewModel.cs#L368)、[登録データの型](../../YMMProjectManager/ProjectList/ProjectItem.cs#L11)。
+根拠は [一覧の画面](../../YMMProjectManager/Presentation/Views/ProjectListView.xaml#L20)、[ドラッグとダブルクリック](../../YMMProjectManager/Presentation/Views/ProjectListView.xaml.cs#L42)、[読込・登録・削除・起動処理](../../YMMProjectManager/ProjectList/UI/ProjectListViewModel.cs#L351)、[登録データの型](../../YMMProjectManager/ProjectList/ProjectItem.cs#L11)。
 
 ### 保存ファイルと互換性
 
@@ -28,11 +28,11 @@ UTF-8 BOM付きの保存済み一覧も読み込む。旧項目のProject ID欠�
 
 ### 保存・競合・中断回復
 
-1. 一覧編集は、読み込んだ版と保存候補を基に進める。回復可能な基準版がある場合は、一覧の変更を保存前に回復用下書きへ記録する。証拠を作れなかった追加には再適用の制約がある。 [下書きと保存の連携](../../YMMProjectManager/ProjectList/UI/ProjectListDraftRecovery.cs#L33)
+1. 一覧編集は、読み込んだ版と保存候補を基に進める。回復可能な基準版がある場合は、一覧の変更を保存前に回復用下書きへ記録する。証拠を作れなかった追加には再適用の制約がある。同じ画面で変更を取り消して基準版の内容に戻した場合も、以前の下書きがあれば後続世代を記録する。 [下書きと公開](../../YMMProjectManager/ProjectList/ProjectListSaveSession.cs) · [画面の未保存状態](../../YMMProjectManager/ProjectList/UI/ProjectListSaveWorkflow.cs)
 2. 書込みはプロセス間ロックを取り、固定ローカルNTFS上の通常ファイルを対象にする。候補に全内容を書いてフラッシュし、保存予定のSHA-256を照合する。確認した既存版を所有するファイルハンドルから一時退避し、照合した候補だけを空いた現用名へ公開する。外部プロセスが新しい現用ファイルを作った場合は、そのファイルを保存候補で置き換えず、作業証拠を保持して停止する。初回は新規公開のみ。現用名が一時的に空く区間がある。 [保存処理](../../YMMProjectManager/ProjectList/JsonProjectRepository.cs#L556) · [一覧の置換と回復の設計](../architecture/adr/project-list-publication-r17.md)
-3. 保存中に別の変更を検出したら保存済みとは扱わない。「一覧の保存を再試行」「ID 設定の競合を回復」「一覧変更の競合を確認」から状況に合う操作を選ぶ。一般の競合は読込時の版、画面上の変更、最新のディスク版を比較する。安全に両立する変更を統合し、同じ項目・属性への競合や順序などの判断は確認画面に出す。新規・移動先などのファイルは再照合し、追跡できない変更は退避する。 [競合の処理](../../YMMProjectManager/ProjectList/UI/ProjectListViewModel.cs#L680) · [三方向比較](../../YMMProjectManager/ProjectList/ProjectListMerge.cs#L12) · [回復ファイルの照合](../../YMMProjectManager/ProjectList/ProjectListRecoveryFiles.cs#L15)
+3. 保存中に別の変更を検出したら保存済みとは扱わない。「一覧の保存を再試行」「ID 設定の競合を回復」「一覧変更の競合を確認」から状況に合う操作を選ぶ。一般の競合は読込時の版、画面上の変更、最新のディスク版を比較する。安全に両立する変更を統合し、同じ項目・属性への競合や順序などの判断は確認画面に出す。新規・移動先などのファイルは再照合し、追跡できない変更は退避する。 [競合の処理](../../YMMProjectManager/ProjectList/UI/ProjectListSaveWorkflow.cs#L108) · [三方向比較](../../YMMProjectManager/ProjectList/ProjectListMerge.cs#L12) · [回復ファイルの照合](../../YMMProjectManager/ProjectList/ProjectListRecoveryFiles.cs#L15)
 4. 「中断された一覧保存を確認」は現用・退避・候補と操作証拠を検査して明示的に回復する。空いた現用名へ確認済みの版を戻すか、現用版を維持する。外部版を維持・復旧した場合は古い下書きの自動再適用を防ぐ。破損、差替え、不明な実行結果では証拠を保持する。 [公開回復の画面](../../YMMProjectManager/ProjectList/UI/ProjectListPublicationRecovery.cs#L27) · [置換の状態判定](../../YMMProjectManager/ProjectList/ProjectListReplacement.cs#L74)
-5. 「前回の保存記録を確認」で下書きとレシートを選択する。公開済みと照合できれば適用済みと表示する。未公開と確定できる場合は最新一覧との比較へ進む。成否不明、閉鎖済み、新しい世代がある記録は画面から現用へ再適用せず、別ファイルの候補として退避できる。「退避一覧を保存」「画面状態を退避」「一覧原本を退避」も現用ファイルとは異なる保存先を使う。 [下書きの画面](../../YMMProjectManager/ProjectList/UI/ProjectListDraftRecovery.cs#L92) · [画面と候補の退避](../../YMMProjectManager/ProjectList/UI/ProjectListViewModel.cs#L807)
+5. 「前回の保存記録を確認」で下書きとレシートを選択する。公開済みと照合できれば適用済みと表示する。未公開と確定できる場合は最新一覧との比較へ進む。成否不明、閉鎖済み、新しい世代がある記録は画面から現用へ再適用せず、別ファイルの候補として退避できる。「退避一覧を保存」「画面状態を退避」「一覧原本を退避」も現用ファイルとは異なる保存先を使う。 [下書きの画面](../../YMMProjectManager/ProjectList/UI/ProjectListDraftRecovery.cs#L62) · [画面と候補の退避](../../YMMProjectManager/ProjectList/UI/ProjectListSaveWorkflow.cs#L190)
 
 | 回復用データ | 内容 |
 | --- | --- |
@@ -47,7 +47,7 @@ UTF-8 BOM付きの保存済み一覧も読み込む。旧項目のProject ID欠�
 ### 論理IDとファイルの照合
 
 - **Project ID** は一覧で維持する論理GUID。**物理ID** は `Volume` と `FileId` の組。読み込んだ内容は完全なSHA-256で特定する。IDを照合する画面では、同じファイルで内容だけが変わった場合と、物理ファイルが変わった場合を区別し、再確認後に記録を更新する。 [物理ファイルの証拠](../../YMMProjectManager/Identity/ProjectFileEvidence.cs#L29) · [識別情報の確認](../../YMMProjectManager/Identity/UI/ProjectListIdentity.cs#L113)
-- **旧項目** は「旧項目に ID を設定」で新しいIDを付けるか、「旧 metadata を関連付け」で利用者が選んだ旧メタデータのIDを明示的に関連付ける。確認後に現物と一覧を再照合する。旧項目にIDがない場合でも、関連付けの選択肢とID発行は別操作。 [旧項目の操作](../../YMMProjectManager/ProjectList/UI/ProjectListViewModel.cs#L580)
+- **旧項目** は「旧項目に ID を設定」で新しいIDを付けるか、「旧 metadata を関連付け」で利用者が選んだ旧メタデータのIDを明示的に関連付ける。確認後に現物と一覧を再照合する。旧項目にIDがない場合でも、関連付けの選択肢とID発行は別操作。 [旧項目の操作](../../YMMProjectManager/ProjectList/UI/ProjectListViewModel.cs#L581)
 - **重複修復** は、物理的に同じファイルを指す登録の衝突を先に調べ、続いて重複した論理IDや旧項目を確認する。残す登録・ID継承先を選び、原本を新規ファイルに退避して修復を反映するか、修復済み一覧だけを別名保存する。退避・出力先の既存ファイルを上書きしない。 [重複確認・修復画面](../../YMMProjectManager/Identity/UI/ProjectListIdentityRecovery.cs#L16)
 - **移動・改名** は旧パスの不在が確認できるときに、新しい `.ymmp` を選び同じ論理IDを使うことを承認する。移動先と既存登録を再照合して一覧と該当リンクだけを更新する。元が残るコピーは「追加」から独立登録する。相対素材パスの解決結果は移動後に要照合。 [移動・改名](../../YMMProjectManager/Identity/UI/ProjectListIdentity.cs#L341)
 
@@ -98,7 +98,7 @@ UTF-8 BOM付きの保存済み一覧も読み込む。旧項目のProject ID欠�
 
 | 対象 | 主に照合するテスト |
 | --- | --- |
-| 一覧保存・下書き・外部競合 | [通常保存](../../YMMProjectManager.Tests/ProjectListSaveTests.cs)、[同時実行](../../YMMProjectManager.Tests/ProjectListConcurrencyTests.cs)、[公開中断・外部置換](../../YMMProjectManager.Tests/ProjectListPublicationTests.cs)、[下書き](../../YMMProjectManager.Tests/ProjectListDraftTests.cs)、[一覧の回復](../../YMMProjectManager.Tests/ProjectListRecoveryTests.cs) |
+| 一覧保存・下書き・外部競合 | [通常保存](../../YMMProjectManager.Tests/ProjectListSaveTests.cs)、[同時実行](../../YMMProjectManager.Tests/ProjectListConcurrencyTests.cs)、[公開中断・外部置換](../../YMMProjectManager.Tests/ProjectListPublicationTests.cs)、[下書き](../../YMMProjectManager.Tests/ProjectListDraftTests.cs)、[一覧の回復](../../YMMProjectManager.Tests/ProjectListRecoveryTests.cs)、[画面からの追加・保存中断・編集取消後の再試行](../../YMMProjectManager.Tests/OfflineControlsTests.cs#L355) |
 | ID・旧世代 | [重複修復と原本保持](../../YMMProjectManager.Tests/ProjectListIdentityRecoveryTests.cs)、[旧世代の別名救済](../../YMMProjectManager.Tests/LegacyGenerationExportTests.cs) |
 | 素材・履歴・プール | [素材インベントリー](../../YMMProjectManager.Tests/AssetInventoryTests.cs)、[素材メタデータと履歴](../../YMMProjectManager.Tests/AssetManifestTests.cs)、[素材プールの目録・競合](../../YMMProjectManager.Tests/AssetPoolTests.cs) |
 | 再リンク | [厳格再リンク](../../YMMProjectManager.Tests/StrictRelinkWorkflowTests.cs)、[参照更新とTimeline保全](../../YMMProjectManager.Tests/RelinkIntegrityTests.cs)、[内部素材の関連付け](../../YMMProjectManager.Tests/RelinkAssociationTests.cs)、[外部素材の回復](../../YMMProjectManager.Tests/ExternalRelinkRecoveryTests.cs)、[派生登録の回復](../../YMMProjectManager.Tests/DerivedRelinkAssociationTests.cs) |

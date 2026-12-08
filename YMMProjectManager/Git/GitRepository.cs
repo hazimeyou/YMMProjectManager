@@ -53,9 +53,14 @@ public sealed partial class GitRepository
         RunAsync(["log", "-n", "100", "--encoding=UTF-8", "--format=%H%x00%an%x00%aI%x00%s"], token,
             outputLimit: 1024 * 1024);
 
-    internal Task<GitResult> ProjectHistoryAsync(CancellationToken token) =>
-        RunAsync(["log", "-n", "100", "-z", "--encoding=UTF-8", "--format=%H%x00%an%x00%aI%x00%s", "--", ":(icase,glob)**/*.ymmp"], token,
-            outputLimit: 1024 * 1024);
+    internal Task<GitResult> ProjectHistoryAsync(string projectPath, CancellationToken token)
+    {
+        if (!Path.IsPathFullyQualified(projectPath) || !IsYmmpPath(projectPath))
+            throw new ArgumentException("Select an absolute .ymmp path.", nameof(projectPath));
+        var relative = ReadExplicitIndexPaths([Path.GetRelativePath(directory, projectPath)])[0];
+        return RunAsync(["--literal-pathspecs", "log", "-n", "100", "-z", "--encoding=UTF-8",
+            "--format=%H%x00%an%x00%aI%x00%s", "--", relative], token, outputLimit: 1024 * 1024);
+    }
     //CSJ,method=BranchesAsync,ブランチ一覧（非同期）
     public Task<GitResult> BranchesAsync(CancellationToken token = default) => RunAsync(["branch", "--list", "--no-color"], token);
     //CSJ,method=OriginAsync,originのURLを取得する（非同期）

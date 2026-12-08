@@ -22,6 +22,7 @@ internal sealed class ProjectComparisonWorkspace : INotifyPropertyChanged, IDisp
 {
     private readonly IProjectComparisonPreviewProvider? previewProvider;
     private ComparisonPreviewSources? sources;
+    private PreviewFrameAlignment? displayedFrames;
     private CancellationTokenSource? renderCancellation;
     private ComparisonTiming timing = new(TimeSpan.Zero, []);
     private bool disposed;
@@ -186,15 +187,23 @@ internal sealed class ProjectComparisonWorkspace : INotifyPropertyChanged, IDisp
         SetTiming(loaded);
     }
 
-    internal async Task RefreshPreviewAsync(ComparisonPerformance? performance = null, Action? previewReady = null)
+    internal Task RefreshPlaybackPreviewAsync(TimeSpan time)
+    {
+        if (!CanRender) return Task.CompletedTask;
+        CommonTime = time;
+        return RefreshPreviewAsync(keepPreviousFrame: true);
+    }
+
+    internal async Task RefreshPreviewAsync(ComparisonPerformance? performance = null, Action? previewReady = null,
+        bool keepPreviousFrame = false)
     {
         if (!CanRender || previewProvider is null) return;
 
         using var cancellation = new CancellationTokenSource();
         renderCancellation = cancellation;
         var token = cancellation.Token;
-        ClearImages();
-        PreviewStatus = "プレビューを取得しています。";
+        if (!keepPreviousFrame) ClearImages();
+        PreviewStatus = displayedFrames is null ? "プレビューを取得しています。" : "";
         RefreshProperties();
         try
         {
@@ -216,11 +225,14 @@ internal sealed class ProjectComparisonWorkspace : INotifyPropertyChanged, IDisp
             if (captured.Original is not { IsFrozen: true } original ||
                 captured.Current is not { IsFrozen: true } current)
                 throw new InvalidOperationException("比較画像を受け取れませんでした。");
-            (OriginalImage, CurrentImage) = (original, current);
-            PreviewStatus = "";
-            DifferenceStatus = "差分を計算しています…";
-            RefreshProperties();
-            previewReady?.Invoke();
+            if (!keepPreviousFrame)
+            {
+                (OriginalImage, CurrentImage, displayedFrames) = (original, current, alignment);
+                PreviewStatus = "";
+                DifferenceStatus = "差分を計算しています…";
+                RefreshProperties();
+                previewReady?.Invoke();
+            }
             PreviewDifferenceImage? difference = null;
             string differenceStatus;
             try
@@ -243,7 +255,9 @@ internal sealed class ProjectComparisonWorkspace : INotifyPropertyChanged, IDisp
                 differenceStatus = "この画像の形式では差分を表示できません。";
             }
             token.ThrowIfCancellationRequested();
+            (OriginalImage, CurrentImage, displayedFrames) = (original, current, alignment);
             (DifferenceImage, DifferenceStatus) = (difference?.Image, differenceStatus);
+            PreviewStatus = "";
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or
@@ -291,21 +305,25 @@ internal sealed class ProjectComparisonWorkspace : INotifyPropertyChanged, IDisp
     private void ClearImages()
     {
         OriginalImage = CurrentImage = DifferenceImage = null;
+        displayedFrames = null;
         DifferenceStatus = "";
     }
 
     private string DisplayTime(bool original)
     {
-        var requested = original ? CommonTime : timing.RequestedCurrentTime(CommonTime);
+        var planned = displayedFrames;
+        var timestamp = planned?.Request.Timestamp ?? CommonTime;
+        var requested = original ? timestamp : planned is not null
+            ? planned.Request.CurrentTime : timing.RequestedCurrentTime(timestamp);
         if (requested is null || requested < TimeSpan.Zero) return "範囲外";
         var label = FormatTime(requested.Value);
         if (sources is not { } observed) return label + "（表示予定）";
-        var alignment = PreviewFrameAlignment.Align(timing.Bind(CommonTime, observed.Original, observed.Current));
+        var alignment = planned ?? Align(observed, timestamp);
         if (alignment.Error is not (PreviewComparisonError.None or PreviewComparisonError.OutsideCommonDuration))
             return label + "（未確認）";
         if ((original ? alignment.FrameA : alignment.FrameB) is not { } frame)
             return $"{label}（範囲外）";
-        var rate = (original ? observed.Original : observed.Current).FrameRate;
+        var rate = (original ? alignment.Request.A : alignment.Request.B).FrameRate;
         var start = (Int128)frame * TimeSpan.TicksPerSecond * rate.Denominator / rate.Numerator;
         var display = (original ? OriginalImage : CurrentImage) is null ? "・未表示" : "";
         return $"{FormatTime(TimeSpan.FromTicks((long)start))}（フレーム {frame}{display}）";

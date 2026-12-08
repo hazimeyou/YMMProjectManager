@@ -101,7 +101,7 @@ internal static class YmmpxPackageReader
             new DriveInfo(Path.GetPathRoot(final)!).DriveType is not (DriveType.Fixed or DriveType.Removable))
             throw new IOException("展開先には、既存のローカル親フォルダーの直下に新しいフォルダーを指定してください。");
         //CSJ,variable=parentFence,親整合性境界
-        using var parentFence = DirectoryFence.Open(parent);
+        using var parentFence = DirectoryFence.Open(parent, enforceShare: true);
         if (File.Exists(final) || Directory.Exists(final))
             throw new IOException("展開先が既に存在します。新しいフォルダー名を指定してください。");
 
