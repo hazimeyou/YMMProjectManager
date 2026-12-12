@@ -5,7 +5,6 @@ using System.Windows.Controls;
 using YMMProjectManager.Domain;
 using YMMProjectManager.Infrastructure;
 using YMMProjectManager.Infrastructure.Git;
-using YMMProjectManager.Infrastructure.Packaging;
 
 namespace YMMProjectManager.Presentation.ViewModels;
 
@@ -87,7 +86,7 @@ public sealed partial class ProjectListViewModel
     private static string DescribeCommitFailure(GitResult result) => result.Failure switch
     {
         GitFailure.ProjectFileOnly => "コミットできるのは .ymmp の変更だけです。ほかのファイルを選択し、「解除」でステージから外してください。",
-        GitFailure.MediaPublication => "素材、パッケージ、ローカル専用の回復記録が含まれるか、内容を確認できないためGit操作を中止しました。",
+        GitFailure.MediaPublication => "素材、パッケージ、回復記録、資格情報の疑いがあるか、内容を確認できません。ファイル名・内容とコミットメッセージを確認してください。",
         GitFailure.ConcurrentOperation => "別のGit操作で状態が変わりました。変更一覧を更新し、再確認してください。",
         GitFailure.OutcomeUnknown => "コミットの結果を確認できません。再試行前に履歴とステージ済みの状態を確認してください。",
         _ => "Git操作を完了できません。リポジトリ、Gitの利用者設定、選択したファイル、ステージ済みの状態を確認してください。",
@@ -111,8 +110,7 @@ public sealed partial class ProjectListViewModel
         using var parsed = System.Text.Json.JsonDocument.Parse(text);
         if (parsed.RootElement.ValueKind != System.Text.Json.JsonValueKind.Object)
             throw new InvalidDataException("素材混入を検査できるPFではありません。");
-        var referencedNames = PackagingDetector.FindFilePaths(text);
-        git.SetPublicationAssets(referencedNames, []);
+        git.RegisterProjectAssetNames(parsed.RootElement);
         if (project.ProjectId is Guid id && project.MetadataAssociation is { } association)
         {
             //CSJ,variable=known,既知の

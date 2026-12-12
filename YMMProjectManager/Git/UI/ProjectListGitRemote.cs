@@ -165,7 +165,7 @@ public sealed partial class ProjectListViewModel
             GitFailure.Divergence => "送信先の履歴が変更されています。Fetch してブランチの状態を確認してください。",
             GitFailure.Timeout => "制限時間に達しました。接続状況と操作結果を確認してください。",
             GitFailure.PathTooLong => "より短い親フォルダーを選んでください。",
-            GitFailure.MediaPublication => "素材・パッケージ・ローカル専用の回復記録が含まれるか、送信内容を検証できないため拒否しました。過去のコミットも確認してください。",
+            GitFailure.MediaPublication => "素材、パッケージ、回復記録、資格情報の疑いがあるか、送信内容を検証できません。ブランチ名と過去のコミットの内容・メッセージも確認してください。",
             GitFailure.UnsafeOperation => "接続先・ブランチ・リポジトリの状態または Git 設定を確認し、再度承認してください。",
             _ => "接続先、Git 設定またはブランチを確認してください。",
         };

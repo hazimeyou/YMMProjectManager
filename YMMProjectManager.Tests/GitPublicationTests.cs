@@ -10,6 +10,54 @@ internal static class GitPublicationTests
     //CSJ,method=RunAsync,実行する（非同期）
     internal static async Task RunAsync(string root)
     {
+        foreach (var key in new[] { "filePath", "EnableLayersFilePath" })
+        {
+            await Program.RunNamedCaseAsync($"Selected PF protects {key} references even before staging", () =>
+                TestAsync(root, "selected-" + key, async (source, git) =>
+                {
+                    using var project = System.Text.Json.JsonDocument.Parse(
+                        $$"""{"Items":[{"FilePath":"ymmpm-missing/12345678/other.txt"},{"{{key}}":"media/caption.txt"}]}""");
+                    git.RegisterProjectAssetNames(project.RootElement);
+                    await CommitFileAsync(source, "caption.txt", "synthetic text media"u8.ToArray());
+                    return (false, null);
+                }));
+        }
+        await Program.RunNamedCaseAsync("Push refuses credentials in the destination ref", () =>
+            TestAsync(root, "private-ref", async (source, _) =>
+            {
+                await CommitFileAsync(source, "ordinary.ymmp", "{}"u8.ToArray());
+                await CommandAsync(source, "branch", "-m", "ghp_" + new string('x', 36));
+                return (false, null);
+            }));
+        await Program.RunNamedCaseAsync("Push inspects credentials in ancestor messages even with a clean tip", () =>
+            TestAsync(root, "ancestor-message", async (source, _) =>
+            {
+                await CommandAsync(source, "commit", "--allow-empty", "-m", "synthetic ghp_" + new string('x', 36));
+                await CommitFileAsync(source, "ordinary.ymmp", "{}"u8.ToArray());
+                return (false, null);
+            }));
+        await Program.RunNamedCaseAsync("Commit refuses credential text without echoing it or moving HEAD", () =>
+            TestAsync(root, "message", async (source, git) =>
+            {
+                var secret = "github_pat_" + new string('x', 40);
+                await File.WriteAllTextAsync(Path.Combine(source, "ordinary.ymmp"), "{}");
+                await CommandAsync(source, "add", "--", "ordinary.ymmp");
+                var target = (await git.InspectCommitAsync()).CommitTarget!;
+                var refused = await git.CommitAsync(target, "notes\n" + secret);
+                if (refused.Failure != GitFailure.MediaPublication ||
+                    refused.StandardError.Contains(secret) || refused.StandardOutput.Contains(secret) ||
+                    File.Exists(Path.Combine(source, ".git", "refs", "heads", "main")))
+                    throw new InvalidOperationException("Commit accepted or disclosed a synthetic credential.");
+                if (!(await git.CommitAsync(target, "通常のメッセージ")).Success)
+                    throw new InvalidOperationException("A corrected message could not be committed.");
+                return (true, null);
+            }));
+        await Program.RunNamedCaseAsync("Push refuses a credential-shaped historical path", () =>
+            TestAsync(root, "private-name", async (source, _) =>
+            {
+                await CommitFileAsync(source, "ghp_" + new string('x', 36) + ".txt", "example"u8.ToArray());
+                return (false, null);
+            }));
         await Program.RunNamedCaseAsync("R21 Push accepts checked plain history and ignores pre-push hook", () =>
             TestAsync(root, "plain", async (source, _) =>
             {
@@ -435,7 +483,7 @@ internal static class GitPublicationTests
             ?? throw new InvalidOperationException("Push target unavailable.");
         var result = await git.PushTrustedAsync(approval);
         //CSJ,variable=branch,ブランチ
-        var branch = Path.Combine(remote, "refs", "heads", "main");
+        var branch = Path.Combine(remote, approval.BranchRef);
         if (expected.Allow ? !result.Success || File.ReadAllText(branch).Trim() != approval.ObjectId
             : result.Failure != GitFailure.MediaPublication || File.Exists(branch))
             throw new InvalidOperationException($"Publication expectation failed ({name}): {result.Failure}, {result.StandardError}");

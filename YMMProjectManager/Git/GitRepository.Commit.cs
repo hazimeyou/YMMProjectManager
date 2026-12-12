@@ -29,6 +29,8 @@ public sealed partial class GitRepository
     {
         if (message is not null && (message.Length > 32768 || message.Contains('\0')))
             return UnsafeRemote("The commit message contains invalid data or exceeds 32,768 characters.");
+        if (message is not null && KnownCredentialText.IsMatch(message))
+            return PublicationRefusal("The commit message contains a recognizable credential or private key.");
         if (HasPendingPullEvidence()) return UnresolvedPull();
         //CSJ,variable=session,セッション
         using var session = await OpenPullSessionAsync(token, requireIndex: false).ConfigureAwait(false);

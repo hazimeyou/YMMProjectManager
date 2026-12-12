@@ -467,6 +467,8 @@ public sealed partial class GitRepository
         // Pass the same approved object and full destination branch even if HEAD changes
         // after the final observation. Never ask Git to resolve a mutable source ref.
         var target = approvedTarget ?? current!;
+        if (KnownCredentialText.IsMatch(target.BranchRef))
+            return PublicationRefusal("The destination branch contains a recognizable credential.");
         using var config = ProjectListReplacement.Open(Path.Combine(directory, ".git", "config"));
         using var registry = OpenAssetRegistryLease();
         if (!await VerifyLiteralTransportEndpointAsync(target.Endpoint, token).ConfigureAwait(false))

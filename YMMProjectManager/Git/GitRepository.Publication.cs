@@ -19,10 +19,10 @@ public sealed partial class GitRepository
     private const long PublicationTotalLimit = 128L * 1024 * 1024;
     //CSJ,field=StrictPublicationUtf8,Git送信検査用の厳格なUTF-8
     private static readonly UTF8Encoding StrictPublicationUtf8 = new(false, true);
-    //CSJ,field=publicationAssetNames,Git送信検査で使う素材名の一覧
     private static readonly Regex KnownCredentialText = new(
         @"(?:\b(?:gh[pousr]_[A-Za-z0-9_]{30,}|github_pat_[A-Za-z0-9_]{30,})\b|-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----|https?://[^/\s:@]+:[^/\s@]+@)",
         RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
+    //CSJ,field=publicationAssetNames,Git送信検査で使う素材名の一覧
     private readonly HashSet<string> publicationAssetNames = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> publicationAssetHashes = new(StringComparer.OrdinalIgnoreCase);
 
@@ -167,6 +167,7 @@ public sealed partial class GitRepository
     //CSJ,method=IsBlockedPublicationPath,Git送信禁止パスかを判定する
     private bool IsBlockedPublicationPath(string path) =>
         !IsOrdinaryPublicationPath(path) ||
+        KnownCredentialText.IsMatch(path) ||
         path.EndsWith(".ymmpx", StringComparison.OrdinalIgnoreCase) ||
         path.EndsWith(".ymme", StringComparison.OrdinalIgnoreCase) ||
         publicationAssetNames.Contains(Path.GetFileName(path)) ||
@@ -301,7 +302,7 @@ public sealed partial class GitRepository
         var records = info.StandardOutput.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
         if (records.Length != ids.Count) return PublicationRefusal("The Git object list is incomplete.");
 
-        var blobs = new List<(string Id, int Size)>();
+        var objects = new List<(string Id, string Type, int Size)>();
         //CSJ,variable=total,合計
         long total = 0;
         foreach (var (entry, expected) in records.Zip(ids))
@@ -311,13 +312,13 @@ public sealed partial class GitRepository
             if (fields.Length != 3 || fields[0] != expected || fields[1] is not ("commit" or "tree" or "blob") ||
                 !int.TryParse(fields[2], NumberStyles.None, CultureInfo.InvariantCulture, out var size))
                 return PublicationRefusal("The Git object list contains an unreadable entry.");
-            if (fields[1] != "blob") continue;
+            if (fields[1] == "tree") continue; // Paths are checked separately in the raw history.
             total += size;
             if (size > PublicationObjectLimit || total > PublicationTotalLimit)
                 return PublicationRefusal("Git contains files too large to verify for media publication.");
-            blobs.Add((expected, size));
+            objects.Add((expected, fields[1], size));
         }
-        if (blobs.Count == 0) return null;
+        if (objects.Count == 0) return null;
 
         string? refusal = null;
         var historicalAssetNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -328,17 +329,24 @@ public sealed partial class GitRepository
         try
         {
             var scanned = await InspectPublicationGitAsync(["cat-file", "--batch"], token,
-                string.Join("\n", blobs.Select(blob => blob.Id)) + "\n", async (stream, cancellation) =>
+                string.Join("\n", objects.Select(item => item.Id)) + "\n", async (stream, cancellation) =>
                 {
-                    foreach (var blob in blobs)
+                    foreach (var (id, type, size) in objects)
                     {
-                        var header = Encoding.ASCII.GetBytes($"{blob.Id} blob {blob.Size.ToString(CultureInfo.InvariantCulture)}\n");
+                        var header = Encoding.ASCII.GetBytes($"{id} {type} {size.ToString(CultureInfo.InvariantCulture)}\n");
                         await stream.ReadExactlyAsync(buffer.AsMemory(0, header.Length), cancellation).ConfigureAwait(false);
                         if (!header.AsSpan().SequenceEqual(buffer.AsSpan(0, header.Length)))
                             throw new InvalidDataException("Git object identity changed during inspection.");
-                        await stream.ReadExactlyAsync(buffer.AsMemory(0, blob.Size + 1), cancellation).ConfigureAwait(false);
-                        if (buffer[blob.Size] != (byte)'\n') throw new InvalidDataException("Git object boundary is invalid.");
-                        refusal ??= InspectPublicationBlob(buffer.AsSpan(0, blob.Size), historicalAssetNames, historicalAssetHashes, blobHashes);
+                        await stream.ReadExactlyAsync(buffer.AsMemory(0, size + 1), cancellation).ConfigureAwait(false);
+                        if (buffer[size] != (byte)'\n') throw new InvalidDataException("Git object boundary is invalid.");
+                        if (type == "commit")
+                        {
+                            // Include the raw author and committer headers and every ancestor message.
+                            if (KnownCredentialText.IsMatch(Encoding.UTF8.GetString(buffer, 0, size)))
+                                refusal ??= "Git history contains a recognizable credential or private key.";
+                            continue;
+                        }
+                        refusal ??= InspectPublicationBlob(buffer.AsSpan(0, size), historicalAssetNames, historicalAssetHashes, blobHashes);
                     }
                     if (await stream.ReadAsync(buffer.AsMemory(0, 1), cancellation).ConfigureAwait(false) != 0)
                         throw new InvalidDataException("Unexpected Git object output.");
@@ -534,34 +542,36 @@ public sealed partial class GitRepository
         return Path.IsPathRooted(path) || (Uri.TryCreate(path, UriKind.Absolute, out var uri) && uri.IsFile);
     }
 
+    internal void RegisterProjectAssetNames(JsonElement project) =>
+        ReadProjectAssetNames(project, publicationAssetNames);
+
     //CSJ,method=ReadProjectAssetNames,プロジェクトの素材名を読み取る
     private static bool ReadProjectAssetNames(JsonElement node, HashSet<string> names)
     {
+        // Even a local transfer project may reference other assets later in the document.
+        var containsTransfer = false;
         if (node.ValueKind == JsonValueKind.Object)
         {
             //CSJ,variable=property,プロパティ
             foreach (var property in node.EnumerateObject())
             {
                 if (property.Name.Equals(YmmpxTransfer.EvidenceProperty, StringComparison.OrdinalIgnoreCase))
-                    return true;
-                if ((property.Name.Equals("FilePath", StringComparison.OrdinalIgnoreCase) ||
-                    property.Name.Equals("EnableLayersFilePath", StringComparison.OrdinalIgnoreCase)) &&
+                    containsTransfer = true;
+                if (YmmpxTransfer.IsReferenceProperty(property.Name) &&
                     property.Value.ValueKind == JsonValueKind.String &&
                     property.Value.GetString() is { } reference)
                 {
-                    if (IsTransferAssetReference(reference))
-                        return true;
+                    containsTransfer |= IsTransferAssetReference(reference);
                     names.Add(Path.GetFileName(PackagingDetector.NormalizeFilePathKey(reference)));
                 }
-                else if (ReadProjectAssetNames(property.Value, names))
-                    return true;
+                else
+                    containsTransfer |= ReadProjectAssetNames(property.Value, names);
             }
         }
         else if (node.ValueKind == JsonValueKind.Array)
             foreach (var item in node.EnumerateArray())
-                if (ReadProjectAssetNames(item, names))
-                    return true;
-        return false;
+                containsTransfer |= ReadProjectAssetNames(item, names);
+        return containsTransfer;
     }
 
     //CSJ,method=IsTransferAssetReference,受け渡し素材参照かを判定する
