@@ -149,13 +149,17 @@ internal sealed class ProjectComparisonWorkspace : INotifyPropertyChanged, IDisp
     {
         var source = side == PreviewComparisonSide.A ? observed.Original : observed.Current;
         if (frame < 0 || frame >= source.FrameCount) return null;
-        var previous = Align(observed, CommonTime);
-        if (previous.Error == PreviewComparisonError.None &&
-            (side == PreviewComparisonSide.A ? previous.FrameA : previous.FrameB) == frame) return CommonTime;
         var start = PreviewFrameAlignment.EndExclusive(frame, source.FrameRate);
-        if (side == PreviewComparisonSide.A) return start;
-        var end = PreviewFrameAlignment.EndExclusive(frame + 1, source.FrameRate);
-        return timing.FindCommonTime(start, end, EndExclusive(observed.Original));
+        if (side == PreviewComparisonSide.B)
+        {
+            var end = PreviewFrameAlignment.EndExclusive(frame + 1, source.FrameRate);
+            if (timing.FindCommonTime(start, end, EndExclusive(observed.Original)) is not { } unique) return null;
+            start = unique;
+        }
+        // Preserve sub-frame precision only after ruling out overlapping offset sections.
+        var previous = Align(observed, CommonTime);
+        return previous.Error == PreviewComparisonError.None &&
+            (side == PreviewComparisonSide.A ? previous.FrameA : previous.FrameB) == frame ? CommonTime : start;
     }
 
     internal void SetSection(ComparisonOffset? previous, ComparisonOffset section)

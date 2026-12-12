@@ -160,7 +160,17 @@ internal static class ProjectComparisonWindowTests
         var fromCurrent = workspace.TimeFromSceneFrame(sources, PreviewComparisonSide.B, 45)!.Value;
         Require(fromCurrent == TimeSpan.FromSeconds(1) &&
             workspace.Align(sources, fromCurrent) is { FrameA: 24, FrameB: 45 }, "The current-frame offset was not inverted.");
+        workspace.SetCommonTime(TimeSpan.FromMilliseconds(510));
+        Require(workspace.TimeFromSceneFrame(sources, PreviewComparisonSide.B, 30) == workspace.CommonTime,
+            "An unambiguous frame should preserve the comparison's sub-frame time.");
         workspace.SetSection(null, new(TimeSpan.FromSeconds(1), TimeSpan.FromMilliseconds(-500)));
+        foreach (var milliseconds in new[] { 510, 1510 })
+        {
+            workspace.SetCommonTime(TimeSpan.FromMilliseconds(milliseconds));
+            Require(workspace.TimeFromSceneFrame(sources, PreviewComparisonSide.B, 30) is null,
+                "A previous display time must not disambiguate overlapping sections.");
+        }
+        workspace.SetCommonTime(TimeSpan.Zero);
         Require(workspace.TimeFromSceneFrame(sources, PreviewComparisonSide.B, 30) is null &&
             workspace.TimeFromSceneFrame(sources, PreviewComparisonSide.B, 20) is null,
             "Ambiguous current frames should not move the original.");
@@ -257,6 +267,32 @@ internal static class ProjectComparisonWindowTests
             Click(view, "CancelPreviewButton");
             await view.ApplyPendingLinkedSeekAsync();
             Require(workspace.CommonTime == lastTime, "Cancelling a queued seek still changed the comparison time.");
+
+            left.CurrentFrame = 73;
+            // Keep the dispatcher from draining the player notification until Cancel has run.
+            using (view.Dispatcher.DisableProcessing())
+            {
+                Require(Task.Run(() => left.CurrentFrame = 74).Wait(TimeSpan.FromSeconds(5)),
+                    "The player did not post its seek notification.");
+                Click(view, "CancelPreviewButton");
+            }
+            await view.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+            await view.ApplyPendingLinkedSeekAsync();
+            Require(workspace.CommonTime == lastTime, "An already posted player notification revived a cancelled seek.");
+
+            using (view.Dispatcher.DisableProcessing())
+            {
+                Require(Task.Run(() =>
+                {
+                    left.CurrentFrame = 75;
+                    right.CurrentFrame = 120;
+                }).Wait(TimeSpan.FromSeconds(5)), "The player did not post subsequent notifications.");
+            }
+            await view.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+            await view.ApplyPendingLinkedSeekAsync();
+            Require(workspace.CommonTime == TimeSpan.FromSeconds(3.5),
+                "Cancellation blocked new notifications or the first timeline won over the last.");
+            lastTime = workspace.CommonTime;
 
             var secondAdapter = HostSceneComparisonPreview.TryCreate(owner.Dispatcher)!;
             using var secondWorkspace = new ProjectComparisonWorkspace(secondAdapter);

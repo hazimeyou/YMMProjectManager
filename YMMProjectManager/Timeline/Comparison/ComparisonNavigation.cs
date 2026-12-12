@@ -23,6 +23,7 @@ internal sealed class ComparisonNavigation : IDisposable
     private bool pendingComparisonSeek;
     private long? pendingSeekStarted;
     private uint seekRevision;
+    private int hostNotificationRevision;
     private (Timeline Original, Timeline Current)? observedTimelines;
     private (Timeline Original, int OriginalFrame, Timeline Current, int CurrentFrame, Timeline? Origin)? movingPlayheads;
     private ComparisonScenePlayheads.PlaybackFrame? playbackFrame;
@@ -169,6 +170,7 @@ internal sealed class ComparisonNavigation : IDisposable
 
     private void InvalidateLinkedSeek()
     {
+        Interlocked.Increment(ref hostNotificationRevision);
         pendingHostSeek = null;
         pendingComparisonSeek = false;
         pendingSeekStarted = null;
@@ -210,7 +212,12 @@ internal sealed class ComparisonNavigation : IDisposable
         if (e.PropertyName != nameof(Timeline.CurrentFrame)) return;
         if (!dispatcher.CheckAccess())
         {
-            _ = dispatcher.InvokeAsync(() => OnHostPlayheadChanged(sender, e), DispatcherPriority.Background);
+            var revision = Volatile.Read(ref hostNotificationRevision);
+            _ = dispatcher.InvokeAsync(() =>
+            {
+                // A cancelled or superseded link must not be revived by an earlier notification.
+                if (revision == hostNotificationRevision) OnHostPlayheadChanged(sender, e);
+            }, DispatcherPriority.Background);
             return;
         }
         if (closed || fileOperationInProgress || sender is not Timeline timeline ||
@@ -226,7 +233,7 @@ internal sealed class ComparisonNavigation : IDisposable
         }
         // The user's pending seek takes precedence while playback state is being established.
         if (pendingComparisonSeek) return;
-        InvalidateLinkedSeek();
+        seekRevision++;
         pendingHostSeek = (timeline, timeline.CurrentFrame);
         pendingSeekStarted = Stopwatch.GetTimestamp();
         // Wait until dragging or playback frame notifications have settled.

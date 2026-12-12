@@ -34,6 +34,7 @@ public static class ThumbnailImageLoader
             {
                 using var folder = OwnedFilePublication.DirectoryFence.Open(Path.GetDirectoryName(path)!, enforceShare: true);
                 using var image = OwnedFilePublication.OpenOrdinaryPath(path, expectDirectory: false, allowRename: false);
+                ThumbnailCacheMaintenance.VerifyListFrame(path, image, ThumbnailGalleryCache.MaxEncodedBytes);
                 return (ImageSource?)ThumbnailGalleryCache.ReadImage(image);
             }).ConfigureAwait(false);
         }

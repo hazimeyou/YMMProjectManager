@@ -201,24 +201,7 @@ internal static partial class ThumbnailCacheMaintenance
             const int knownFiles = ThumbnailCachePublication.SlotCount + 2;
             if (Directory.EnumerateFileSystemEntries(path).Take(knownFiles + 1).Count() != knownFiles)
                 throw new IOException("The cache contains unknown files or has no ownership record.");
-            var marker = pins.Open(path, "complete", allowDelete);
-            if (RandomAccess.GetLength(marker) != 0)
-                throw new IOException("The cache marker is invalid.");
-            pins.Marker = ProjectFileEvidence.ReadPhysicalIdentity(marker);
-
-            var receiptHandle = pins.Open(path, ReceiptName, allowDelete);
-            pins.ReceiptIdentity = ProjectFileEvidence.ReadPhysicalIdentity(receiptHandle);
-            var size = RandomAccess.GetLength(receiptHandle);
-            if (size is <= 0 or > MaxReceiptBytes)
-                throw new IOException("The cache ownership record has an invalid size.");
-            var json = new byte[(int)size];
-            if (RandomAccess.Read(receiptHandle, json, 0) != json.Length)
-                throw new IOException("The cache ownership record is incomplete.");
-            var receipt = JsonSerializer.Deserialize<Receipt>(json, Options);
-            if (receipt is not { Version: 1, Frames.Length: ThumbnailCachePublication.SlotCount } ||
-                (receipt.Volume, receipt.DirectoryId) != identity)
-                throw new IOException("The capture directory does not match its ownership record.");
-            pins.Bytes = size;
+            var receipt = PinReceipt(path, identity, pins, allowDelete);
             var shouldHash = allowDelete || verifyContents;
             var block = shouldHash ? new byte[64 * 1024] : null;
             using var hash = shouldHash ? IncrementalHash.CreateHash(HashAlgorithmName.SHA256) : null;
@@ -227,15 +210,8 @@ internal static partial class ThumbnailCacheMaintenance
                 token.ThrowIfCancellationRequested();
                 var expected = receipt.Frames[slot];
                 var name = slot.ToString("D3", CultureInfo.InvariantCulture) + ".png";
-                if (expected?.Name != name || expected.Bytes < 0 || expected.Bytes > maxFrameBytes ||
-                    expected.Sha256 is not { Length: 64 } digest)
-                    throw new IOException("The cache ownership record contains an invalid frame.");
                 var frame = pins.Open(path, name, allowDelete);
-                if (ProjectFileEvidence.ReadPhysicalIdentity(frame) != (expected.Volume, expected.FileId) ||
-                    RandomAccess.GetLength(frame) != expected.Bytes)
-                    throw new IOException("The cache frame identification changed.");
-                if (hash is not null && !string.Equals(HashFrame(frame, expected.Bytes, block!, hash, token), digest, StringComparison.Ordinal))
-                    throw new IOException("The cache frame contents changed.");
+                VerifyFrame(frame, name, expected, maxFrameBytes, block, hash, token);
                 pins.Bytes = checked(pins.Bytes + expected.Bytes);
             }
             return pins;
@@ -245,6 +221,41 @@ internal static partial class ThumbnailCacheMaintenance
             pins.Dispose();
             throw;
         }
+    }
+
+    private static Receipt PinReceipt(string path, (ulong, Guid) identity, CaptureFiles pins, bool allowDelete)
+    {
+        var marker = pins.Open(path, "complete", allowDelete);
+        if (RandomAccess.GetLength(marker) != 0)
+            throw new IOException("The cache marker is invalid.");
+        pins.Marker = ProjectFileEvidence.ReadPhysicalIdentity(marker);
+        var receiptHandle = pins.Open(path, ReceiptName, allowDelete);
+        pins.ReceiptIdentity = ProjectFileEvidence.ReadPhysicalIdentity(receiptHandle);
+        var size = RandomAccess.GetLength(receiptHandle);
+        if (size is <= 0 or > MaxReceiptBytes)
+            throw new IOException("The cache ownership record has an invalid size.");
+        var json = new byte[(int)size];
+        if (RandomAccess.Read(receiptHandle, json, 0) != json.Length)
+            throw new IOException("The cache ownership record is incomplete.");
+        var receipt = JsonSerializer.Deserialize<Receipt>(json, Options);
+        if (receipt is not { Version: 1, Frames.Length: ThumbnailCachePublication.SlotCount } ||
+            (receipt.Volume, receipt.DirectoryId) != identity)
+            throw new IOException("The capture directory does not match its ownership record.");
+        pins.Bytes = size;
+        return receipt;
+    }
+
+    private static void VerifyFrame(SafeFileHandle frame, string name, FrameProof expected, long maxFrameBytes,
+        byte[]? block, IncrementalHash? hash, CancellationToken token)
+    {
+        if (expected?.Name != name || expected.Bytes < 0 || expected.Bytes > maxFrameBytes ||
+            expected.Sha256 is not { Length: 64 } digest)
+            throw new IOException("The cache ownership record contains an invalid frame.");
+        if (ProjectFileEvidence.ReadPhysicalIdentity(frame) != (expected.Volume, expected.FileId) ||
+            RandomAccess.GetLength(frame) != expected.Bytes)
+            throw new IOException("The cache frame identification changed.");
+        if (hash is not null && !string.Equals(HashFrame(frame, expected.Bytes, block!, hash, token), digest, StringComparison.Ordinal))
+            throw new IOException("The cache frame contents changed.");
     }
 
     private static string HashFrame(SafeFileHandle frame, long size, byte[] block, IncrementalHash hash, CancellationToken token)

@@ -28,6 +28,29 @@ internal static class ThumbnailGalleryTests
                     "the list displayed stale pixels or accepted an oversized PNG");
             }));
 
+        await Program.RunNamedCaseAsync("List thumbnails verify the requested slot before displaying a recorded capture",
+            () => WithFixtureAsync(async (project, cache, logger, generator, version) =>
+            {
+                var result = await generator.GenerateDetachedAsync(project,
+                    _ => ValueTask.FromResult<IDetachedThumbnailSource>(new Source(version, 64)), () => true, cache, default);
+                Ensure(result.Success, result.Reason);
+                var path = Path.Combine(result.CacheDirectory, "036.png");
+                var original = File.ReadAllBytes(path);
+                Ensure(await ThumbnailImageLoader.LoadAsync(path, logger) is BitmapSource { IsFrozen: true },
+                    "the recorded thumbnail could not be read");
+                File.Copy(Path.Combine(result.CacheDirectory, "037.png"), path, overwrite: true);
+                Ensure(await ThumbnailImageLoader.LoadAsync(path, logger) is null,
+                    "the list accepted a valid PNG from another slot");
+                var replacement = Path.Combine(cache, "replacement.png");
+                File.WriteAllBytes(replacement, original);
+                File.Move(replacement, path, overwrite: true);
+                Ensure(await ThumbnailImageLoader.LoadAsync(path, logger) is null,
+                    "the list accepted a replaced frame with different physical identity");
+                File.WriteAllText(Path.Combine(result.CacheDirectory, "ownership.json"), "{");
+                Ensure(await ThumbnailImageLoader.LoadAsync(Path.Combine(result.CacheDirectory, "037.png"), logger) is null,
+                    "an unreadable receipt was ignored");
+            }));
+
         await Program.RunNamedCaseAsync("R33 cache keeps the project version pinned through display handoff",
             () => WithFixtureAsync(async (project, cache, _, _, _) =>
             {

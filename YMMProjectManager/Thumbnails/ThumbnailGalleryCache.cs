@@ -11,7 +11,7 @@ internal sealed record ThumbnailGalleryFrame(int Number, BitmapSource Image);
 
 internal static class ThumbnailGalleryCache
 {
-    private const int MaxEncodedBytes = 1024 * 1024;
+    internal const int MaxEncodedBytes = 1024 * 1024;
     private const int MaxInputDimension = 1024;
     private const int MaxDisplayDimension = 128;
 
@@ -44,7 +44,7 @@ internal static class ThumbnailGalleryCache
 
         var frames = new List<ThumbnailGalleryFrame>(ThumbnailCachePublication.SlotCount);
         using var cache = OwnedFilePublication.DirectoryFence.Open(path, enforceShare: true);
-        if (detached || HasReceipt(path))
+        if (detached || ThumbnailCacheMaintenance.HasReceipt(path))
         {
             ThumbnailCacheMaintenance.ReadVerifiedFrames(path, MaxEncodedBytes, (slot, image) => frames.Add(new(slot + 1, ReadImage(image))), token);
             return (frames, detached ? $"保存済みサムネイル {frames.Count} 点" :
@@ -71,19 +71,6 @@ internal static class ThumbnailGalleryCache
         }
         var status = $"旧キャッシュ（照合情報なし） {frames.Count} 点";
         return (frames, damaged == 0 ? status : $"{status}。{damaged} 点を読み込めません。");
-    }
-
-    private static bool HasReceipt(string path)
-    {
-        try
-        {
-            _ = File.GetAttributes(Path.Combine(path, "ownership.json"));
-            return true;
-        }
-        catch (FileNotFoundException)
-        {
-            return false;
-        }
     }
 
     internal static BitmapSource ReadImage(SafeFileHandle image)
