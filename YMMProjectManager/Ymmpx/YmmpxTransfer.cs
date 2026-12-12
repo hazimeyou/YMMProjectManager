@@ -1,6 +1,5 @@
 using System.IO;
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
@@ -136,22 +135,12 @@ internal static class YmmpxTransfer
         var bytes = new byte[checked((int)stream.Length)];
         await stream.ReadExactlyAsync(bytes, token).ConfigureAwait(false);
         //CSJ,variable=text,テキスト
-        var text = DecodeProject(bytes);
+        var text = UnicodeFileText.Decode(bytes);
         //CSJ,variable=document,文書
         using var document = JsonDocument.Parse(text);
         RejectDuplicateProperties(document.RootElement, token);
         return (JsonNode.Parse(text) as JsonObject ?? throw new InvalidDataException("プロジェクト JSON が不正です。"),
             Convert.ToHexString(SHA256.HashData(bytes)));
-    }
-
-    private static string DecodeProject(ReadOnlySpan<byte> bytes)
-    {
-        if (bytes.StartsWith(new byte[] { 0xFF, 0xFE, 0, 0 })) return new UTF32Encoding(false, false, true).GetString(bytes[4..]);
-        if (bytes.StartsWith(new byte[] { 0, 0, 0xFE, 0xFF })) return new UTF32Encoding(true, false, true).GetString(bytes[4..]);
-        if (bytes.StartsWith(new byte[] { 0xFF, 0xFE })) return new UnicodeEncoding(false, false, true).GetString(bytes[2..]);
-        if (bytes.StartsWith(new byte[] { 0xFE, 0xFF })) return new UnicodeEncoding(true, false, true).GetString(bytes[2..]);
-        if (bytes.StartsWith(new byte[] { 0xEF, 0xBB, 0xBF })) bytes = bytes[3..];
-        return new UTF8Encoding(false, true).GetString(bytes);
     }
 
     //CSJ,method=RejectDuplicateProperties,重複プロパティ一覧を拒否する

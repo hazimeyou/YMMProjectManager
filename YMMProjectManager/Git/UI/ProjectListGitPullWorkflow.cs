@@ -210,6 +210,9 @@ public sealed partial class ProjectListViewModel
 
             GitStatus = "Pull を実行中です。作業ツリーの更新開始後は、結果を確認するまで待機します。";
             if (!StillSelected()) return;
-            GitStatus = await execute(target, token);
+            var outcome = await execute(target, token);
+            GitStatus = ReferenceEquals(project, SelectedProject) && project.FullPath == projectPath
+                ? outcome
+                : $"切替前のプロジェクト（{projectPath}）の結果です。{outcome}";
         });
 }

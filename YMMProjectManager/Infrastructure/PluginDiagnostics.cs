@@ -40,19 +40,19 @@ internal static class PluginDiagnostics
                 app.Dispatcher.ShutdownFinished += OnDispatcherShutdown;
                 dispatcherSource = app;
             }
-            Logger.Info("ToolPluginEntry started.");
+            Logger.PluginStarted();
             Logger.Info($"Timeline context tool type check. type={viewModelType.FullName}, assembly={viewModelType.Assembly.GetName().Name}, implementsITimelineToolViewModel={typeof(ITimelineToolViewModel).IsAssignableFrom(viewModelType)}");
         }
     }
 
     private static void OnUnhandledException(object sender, UnhandledExceptionEventArgs e)
-        => LogException("AppDomain.CurrentDomain.UnhandledException", e.ExceptionObject);
+        => LogException(e.ExceptionObject as Exception);
 
     private static void OnUnobservedTaskException(object? sender, UnobservedTaskExceptionEventArgs e)
-        => LogException("TaskScheduler.UnobservedTaskException", e.Exception);
+        => LogException(e.Exception, unobservedTask: true);
 
     private static void OnDispatcherException(object sender, DispatcherUnhandledExceptionEventArgs e)
-        => LogException("Application.Current.DispatcherUnhandledException", e.Exception);
+        => LogException(e.Exception);
 
     private static void OnDispatcherShutdown(object? sender, EventArgs e)
     {
@@ -81,15 +81,13 @@ internal static class PluginDiagnostics
         }
     }
 
-    private static void LogException(string source, object? error)
+    private static void LogException(Exception? error, bool unobservedTask = false)
     {
         try
         {
             lock (Sync)
-                if (!stopping && error is Exception exception)
-                    Logger.Error(source, exception);
-                else if (!stopping)
-                    Logger.Info(source);
+                if (!stopping)
+                    Logger.HostException(error, unobservedTask);
         }
         catch
         {

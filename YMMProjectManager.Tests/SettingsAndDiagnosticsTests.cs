@@ -24,6 +24,23 @@ internal static class SettingsAndDiagnosticsTests
             Require(File.ReadAllText(blocked) == "unrelated file", "Logging changed the blocked path.");
             return Task.CompletedTask;
         });
+        await Program.RunNamedCaseAsync("R35 host signals use fixed events without disclosing exception text", () =>
+        {
+            var path = Path.Combine(root, "signals.log");
+            var logger = new FileLogger(path);
+            logger.Info("UnhandledException: private");
+            logger.PluginStarted();
+            logger.HostException(new IOException("private"), unobservedTask: false);
+            logger.HostException(new AggregateException("private"), unobservedTask: true);
+            logger.Close();
+            var lines = File.ReadAllLines(path);
+            Require(lines.Length == 4 && lines.All(line => !line.Contains("private")) &&
+                !lines[0].Contains("UnhandledException:") && lines[1].EndsWith("[INFO] ToolPluginEntry started.") &&
+                lines[2].Contains("[ERROR] UnhandledException: IOException") &&
+                lines[3].Contains("[ERROR] UnobservedTaskException: AggregateException"),
+                "Host signals were missing or free text was persisted.");
+            return Task.CompletedTask;
+        });
         await Program.RunNamedCaseAsync("R32 logs rotate with a byte and age limit and omit private details", () =>
         {
             var logs = Directory.CreateDirectory(Path.Combine(root, "bounded-logs")).FullName;
@@ -153,6 +170,25 @@ internal static class SettingsAndDiagnosticsTests
                 "The failed rollback lost the evidence needed to recover once the active name was free.");
             return Task.CompletedTask;
         });
+        foreach (var encoding in new Encoding[] { Encoding.UTF8, Encoding.Unicode, Encoding.BigEndianUnicode,
+            Encoding.UTF32, new UTF32Encoding(true, true) })
+        {
+            await Program.RunNamedCaseAsync($"Invalid {encoding.WebName} settings cannot be silently rewritten", () =>
+            {
+                var path = Path.Combine(root, encoding.WebName + ".json");
+                File.WriteAllText(path, """{"SearchFolders":["素材"]}""", encoding);
+                var settings = new YMMProjectManagerSettings(path);
+                var before = settings.GetSearchFolders();
+                Require(before.Count == 1, "A supported Unicode encoding was rejected.");
+                byte[] invalid = [.. encoding.GetPreamble(), .. encoding.GetBytes("{\"Future\":\""),
+                    0xff, .. encoding.GetBytes("\"}")];
+                File.WriteAllBytes(path, invalid);
+                Require(!settings.TryReload() && settings.GetSearchFolders().SequenceEqual(before) &&
+                    !settings.SetSearchFolders([newer]) && File.ReadAllBytes(path).SequenceEqual(invalid),
+                    "Malformed Unicode was accepted or the original settings were changed.");
+                return Task.CompletedTask;
+            });
+        }
         await Program.RunNamedCaseAsync("Existing settings with a Unicode BOM keep the established JSON format", () =>
         {
             var path = Path.Combine(root, "unicode.json");

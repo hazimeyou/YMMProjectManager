@@ -103,10 +103,9 @@ public sealed partial class ProjectListViewModel
         await using var file = ProjectFileEvidence.OpenRead(project.FullPath);
         if (file.Length > MaxPublicationProjectBytes)
             throw new InvalidDataException("素材混入の確認に対応するPFのサイズを超えています。");
-        //CSJ,variable=reader,読み取り元
-        using var reader = new StreamReader(file);
-        //CSJ,variable=text,テキスト
-        var text = await reader.ReadToEndAsync(token);
+        var bytes = new byte[checked((int)file.Length)];
+        await file.ReadExactlyAsync(bytes, token);
+        var text = UnicodeFileText.Decode(bytes);
         using var parsed = System.Text.Json.JsonDocument.Parse(text);
         if (parsed.RootElement.ValueKind != System.Text.Json.JsonValueKind.Object)
             throw new InvalidDataException("素材混入を検査できるPFではありません。");

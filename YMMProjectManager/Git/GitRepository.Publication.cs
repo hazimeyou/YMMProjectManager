@@ -20,7 +20,7 @@ public sealed partial class GitRepository
     //CSJ,field=StrictPublicationUtf8,Git送信検査用の厳格なUTF-8
     private static readonly UTF8Encoding StrictPublicationUtf8 = new(false, true);
     private static readonly Regex KnownCredentialText = new(
-        @"(?:\b(?:gh[pousr]_[A-Za-z0-9_]{30,}|github_pat_[A-Za-z0-9_]{30,})\b|-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----|https?://[^/\s:@]+:[^/\s@]+@)",
+        @"(?:gh[pousr]_[A-Za-z0-9_]{30,}|github_pat_[A-Za-z0-9_]{30,}|-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----|https?://[^/\s:@]+:[^/\s@]+@)",
         RegexOptions.CultureInvariant | RegexOptions.NonBacktracking);
     //CSJ,field=publicationAssetNames,Git送信検査で使う素材名の一覧
     private readonly HashSet<string> publicationAssetNames = new(StringComparer.OrdinalIgnoreCase);

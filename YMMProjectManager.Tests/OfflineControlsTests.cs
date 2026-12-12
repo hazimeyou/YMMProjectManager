@@ -29,6 +29,30 @@ internal static class OfflineControlsTests
             var logger = new FileLogger(Path.Combine(root, "test.log"));
             var vm = new ProjectListViewModel(logger, new JsonProjectRepository(logger, Path.Combine(root, "project-list.json")));
             await vm.InitializeAsync();
+            await Program.RunNamedCaseAsync("Startup evidence binds only completed list loads without logging free text", async () =>
+            {
+                var logPath = Path.Combine(root, "test.log");
+                var lines = File.ReadAllLines(logPath);
+                var start = Array.FindIndex(lines, line => line.EndsWith(" [INFO] Load start.", StringComparison.Ordinal));
+                var end = Array.FindIndex(lines, line => line.EndsWith(" [INFO] Load end. count=0", StringComparison.Ordinal));
+                if (start < 0 || end <= start || !TryReadTime(lines[start], out var began) ||
+                    !TryReadTime(lines[end], out var completed) || completed < began)
+                    throw new InvalidOperationException("The load evidence has a missing or invalid timestamp or event.");
+
+                var blocked = Path.Combine(root, "blocked-list.json");
+                using var held = File.Open(blocked + ".lock", FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None);
+                var other = new ProjectListViewModel(logger, new JsonProjectRepository(logger, blocked));
+                await other.InitializeAsync();
+                logger.Info("Load end. count=123\nprivate marker");
+                var pending = File.ReadAllLines(logPath).Skip(lines.Length).ToArray();
+                if (!pending.Any(line => line.EndsWith(" [INFO] Load start.", StringComparison.Ordinal)) ||
+                    pending.Any(line => line.Contains("Load end.") || line.Contains("private marker")))
+                    throw new InvalidOperationException("An incomplete load appeared successful or arbitrary text entered the log.");
+
+                static bool TryReadTime(string line, out DateTimeOffset time) =>
+                    DateTimeOffset.TryParseExact(line.Split(" [INFO] ")[0], "yyyy-MM-dd HH:mm:ss.fff zzz",
+                        System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out time);
+            });
             vm.SelectedProject = new ProjectEntry { FullPath = project };
             if (!vm.OpenSelectedProjectRelinkCommand.CanExecute(null)) throw new Exception("selected project relink unavailable");
             if (!vm.FetchGitCommand.CanExecute(null) || !vm.PullGitCommand.CanExecute(null) ||
@@ -493,6 +517,36 @@ internal static class OfflineControlsTests
             //CSJ,variable=project,プロジェクト
             var project = Path.Combine(checkout, "project.ymmp");
             vm.SelectedProject = new ProjectEntry { FullPath = project };
+            await Program.RunNamedCaseAsync("Remote approval expires when the selected project path changes", async () =>
+            {
+                var selected = vm.SelectedProject!;
+                var requested = false;
+                await vm.RunTrustedRemoteAsync(GitRemoteOperation.Fetch, (_, _, _) =>
+                {
+                    requested = true;
+                    selected.FullPath = sourceProject;
+                    return true;
+                });
+                selected.FullPath = project;
+                if (!requested || await RunGitFixtureAsync(checkout, "rev-parse", "refs/remotes/origin/main") != before)
+                    throw new InvalidOperationException("Fetch continued with approval for a different project.");
+            });
+            await Program.RunNamedCaseAsync("A project switch during Push preparation clears stale Git feedback", async () =>
+            {
+                var selected = vm.SelectedProject;
+                void SwitchProject(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+                {
+                    if (e.PropertyName == nameof(vm.GitStatus) && vm.GitStatus.StartsWith("Push を実行中", StringComparison.Ordinal))
+                        vm.SelectedProject = new ProjectEntry { FullPath = sourceProject };
+                }
+                vm.PropertyChanged += SwitchProject;
+                try { await vm.RunTrustedRemoteAsync(GitRemoteOperation.Push, (_, _, _) => true); }
+                finally { vm.PropertyChanged -= SwitchProject; }
+                if (vm.SelectedProject?.FullPath != sourceProject || vm.GitStatus.Length != 0 ||
+                    await RunGitFixtureAsync(bare, "rev-parse", "refs/heads/main") != after)
+                    throw new InvalidOperationException("Push continued or reported status for another selection.");
+                vm.SelectedProject = selected;
+            });
             //CSJ,variable=trusted,信頼済み
             var trusted = false;
             //CSJ,variable=approved,承認済み
@@ -716,6 +770,23 @@ internal static class OfflineControlsTests
             await running;
             if (!enteredExecution || !cancellable || !vm.GitStatus.Contains("検証済み") || vm.CancelToolCommand.CanExecute(null))
                 throw new InvalidOperationException("The presentation discarded the controlled post-mutation verification.");
+        });
+        await Program.RunNamedCaseAsync("Pull results identify the previous target after a selection change", async () =>
+        {
+            var project = vm.SelectedProject!;
+            var original = project.FullPath;
+            var completion = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var pending = vm.RunGitPullWorkflowAsync(InspectRemote, _ => true, InspectTarget, _ => true,
+                (_, _) => completion.Task);
+            try
+            {
+                project.FullPath = Path.Combine(root, "other.ymmp");
+                completion.SetResult("要回復");
+                await pending;
+                if (!vm.GitStatus.Contains(original) || !vm.GitStatus.Contains("要回復"))
+                    throw new InvalidOperationException("Pull result lacks its original project or recovery details.");
+            }
+            finally { project.FullPath = original; }
         });
         await Program.RunNamedCaseAsync("Pull recovery message identifies the repository and avoids claiming rollback", () =>
         {

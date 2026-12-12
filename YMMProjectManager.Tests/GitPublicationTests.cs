@@ -43,7 +43,7 @@ internal static class GitPublicationTests
                 await File.WriteAllTextAsync(Path.Combine(source, "ordinary.ymmp"), "{}");
                 await CommandAsync(source, "add", "--", "ordinary.ymmp");
                 var target = (await git.InspectCommitAsync()).CommitTarget!;
-                var refused = await git.CommitAsync(target, "notes\n" + secret);
+                var refused = await git.CommitAsync(target, "notes\n旧" + secret + "です");
                 if (refused.Failure != GitFailure.MediaPublication ||
                     refused.StandardError.Contains(secret) || refused.StandardOutput.Contains(secret) ||
                     File.Exists(Path.Combine(source, ".git", "refs", "heads", "main")))

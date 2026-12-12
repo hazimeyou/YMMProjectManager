@@ -100,15 +100,20 @@ public sealed partial class ProjectListViewModel
     }
 
     //CSJ,method=RunTrustedRemoteAsync,信頼済みリモートを実行する（非同期）
-    private Task RunTrustedRemoteAsync(GitRemoteOperation operation) => ExecuteToolAsync($"Git {operation}", async token =>
+    internal Task RunTrustedRemoteAsync(GitRemoteOperation operation, Func<string, string, string, bool>? approve = null) =>
+        ExecuteToolAsync($"Git {operation}", async token =>
     {
         //CSJ,variable=project,プロジェクト
         var project = SelectedProject;
         if (project is null) return;
+        var path = project.FullPath;
+        bool StillSelected() => ReferenceEquals(project, SelectedProject) && path == project.FullPath;
         var located = await LocateProjectGitRootAsync(project, token);
+        if (!StillSelected()) return;
         if (located is null) { GitStatus = "このプロジェクトの Git ルートを確認できません。"; return; }
         var (git, directory) = located.Value;
         var inspected = await git.InspectRemoteAsync(operation, token);
+        if (!StillSelected()) return;
         if (!inspected.Success) { GitStatus = DescribeRemoteFailure(inspected); return; }
         //CSJ,variable=push,プッシュ
         var push = inspected.PushTarget;
@@ -122,8 +127,8 @@ public sealed partial class ProjectListViewModel
             details += "\nローカルの送信先では受信側Gitの設定と受信hookが適用されます。管理している送信先だけを承認してください。";
         //CSJ,variable=authentication,認証
         var authentication = AuthenticationFor(push?.Endpoint ?? fetch!.Endpoint);
-        if (!ReferenceEquals(project, SelectedProject) || !ConfirmGitTrust(operation.ToString(), directory,
-                details + AuthenticationNotice(authentication))) return;
+        approve ??= ConfirmGitTrust;
+        if (!approve(operation.ToString(), directory, details + AuthenticationNotice(authentication)) || !StillSelected()) return;
         token.ThrowIfCancellationRequested();
         GitStatus = $"{operation} を実行中です。";
         if (push is not null)
@@ -131,13 +136,16 @@ public sealed partial class ProjectListViewModel
             try { await RegisterKnownPublicationAssetsAsync(git, project, token); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException or InvalidDataException)
             {
-                GitStatus = "プロジェクトまたは素材メタデータを確認できないため、Pushを中止しました。";
+                if (StillSelected()) GitStatus = "プロジェクトまたは素材メタデータを確認できないため、Pushを中止しました。";
                 return;
             }
         }
+        token.ThrowIfCancellationRequested();
+        if (!StillSelected()) return;
         var result = push is null
             ? await git.FetchTrustedAsync(fetch!, authentication, token)
             : await git.PushTrustedAsync(push, authentication, token);
+        if (!StillSelected()) return;
         GitStatus = result.Success ? $"{operation} が完了しました。" :
             DescribeRemoteFailure(result, GitRepository.IsSupportedGitHubEndpoint(push?.Endpoint ?? fetch!.Endpoint), authentication);
     });

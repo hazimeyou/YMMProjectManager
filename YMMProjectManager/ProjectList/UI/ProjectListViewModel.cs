@@ -357,7 +357,7 @@ public sealed partial class ProjectListViewModel : ViewModelBase, ITimelineToolV
 
         await ExecuteWithBusyAsync("Load", async () =>
         {
-            logger.Info("Load start.");
+            logger.ProjectListLoadStarted();
             //CSJ,variable=store,保管先
             ProjectStore store;
             try { store = await repository.LoadAsync().ConfigureAwait(true); }
@@ -388,7 +388,7 @@ public sealed partial class ProjectListViewModel : ViewModelBase, ITimelineToolV
 
             isInitialized = true;
             CommandManager.InvalidateRequerySuggested();
-            logger.Info($"Load end. count={Projects.Count}");
+            logger.ProjectListLoadCompleted(Projects.Count);
             PrepareThumbnailMetadata(Projects.ToList());
         }).ConfigureAwait(true);
     }

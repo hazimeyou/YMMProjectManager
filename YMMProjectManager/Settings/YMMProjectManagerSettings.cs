@@ -221,9 +221,13 @@ public sealed partial class YMMProjectManagerSettings : SettingsBase<YMMProjectM
 
     private static PersistedSettings? DecodeSettings(byte[] bytes)
     {
-        using var reader = new StreamReader(new MemoryStream(bytes, writable: false),
-            Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
-        using var json = JsonDocument.Parse(reader.ReadToEnd());
+        string text;
+        try { text = UnicodeFileText.Decode(bytes); }
+        catch (DecoderFallbackException error)
+        {
+            throw new InvalidDataException("Invalid settings text encoding.", error);
+        }
+        using var json = JsonDocument.Parse(text);
         if (json.RootElement.ValueKind != JsonValueKind.Object) return null;
         var fields = new HashSet<string>(StringComparer.Ordinal);
         foreach (var field in json.RootElement.EnumerateObject())

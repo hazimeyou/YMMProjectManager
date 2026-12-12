@@ -39,6 +39,17 @@ public sealed class FileLogger
     public void Info(string message, [CallerMemberName] string operation = "") =>
         Write("INFO", operation, null);
 
+    internal void PluginStarted() => Write("INFO", "ToolPluginEntry", null, " started.");
+
+    internal void HostException(Exception? error, bool unobservedTask) =>
+        Write("ERROR", unobservedTask ? "UnobservedTaskException" : "UnhandledException", error, ":");
+
+    // The VM acceptance reader binds this fixed pair to the window observation interval.
+    internal void ProjectListLoadStarted() => Write("INFO", "Load", null, " start.");
+
+    internal void ProjectListLoadCompleted(int count) =>
+        Write("INFO", "Load", null, FormattableString.Invariant($" end. count={count}"));
+
     public void Error(string message, Exception ex, [CallerMemberName] string operation = "") =>
         Write("ERROR", operation, ex);
 
@@ -60,7 +71,7 @@ public sealed class FileLogger
         lock (sync) closed = true;
     }
 
-    private void Write(string level, string operation, Exception? error, string timings = "")
+    private void Write(string level, string operation, Exception? error, string details = "")
     {
         try
         {
@@ -72,7 +83,8 @@ public sealed class FileLogger
                     operation.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '.')
                     ? operation : "operation";
                 var diagnostic = error is null ? "" : $" {error.GetType().Name} (0x{error.HResult:X8})";
-                var line = Encoding.UTF8.GetBytes($"{now:yyyy-MM-dd HH:mm:ss.fff zzz} [{level}] {operationName}{diagnostic}{timings}{Environment.NewLine}");
+                var line = Encoding.UTF8.GetBytes(FormattableString.Invariant(
+                    $"{now:yyyy-MM-dd HH:mm:ss.fff zzz} [{level}] {operationName}{details}{diagnostic}{Environment.NewLine}"));
                 if (line.Length > byteLimit) return;
 
                 var directory = Path.GetDirectoryName(logPath)!;
