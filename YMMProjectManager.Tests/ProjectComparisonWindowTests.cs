@@ -292,6 +292,16 @@ internal static class ProjectComparisonWindowTests
             await view.ApplyPendingLinkedSeekAsync();
             Require(workspace.CommonTime == TimeSpan.FromSeconds(3.5),
                 "Cancellation blocked new notifications or the first timeline won over the last.");
+            using (view.Dispatcher.DisableProcessing())
+            {
+                Require(Task.Run(() => left.CurrentFrame = 76).Wait(TimeSpan.FromSeconds(5)),
+                    "The player did not post a seek before the UI seek.");
+                right.CurrentFrame = 105;
+            }
+            await view.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+            await view.ApplyPendingLinkedSeekAsync();
+            Require(workspace.CommonTime == TimeSpan.FromSeconds(3),
+                "An older queued notification overrode a newer UI seek.");
             lastTime = workspace.CommonTime;
 
             var secondAdapter = HostSceneComparisonPreview.TryCreate(owner.Dispatcher)!;

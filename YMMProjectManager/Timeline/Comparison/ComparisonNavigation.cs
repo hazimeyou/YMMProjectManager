@@ -216,10 +216,17 @@ internal sealed class ComparisonNavigation : IDisposable
             _ = dispatcher.InvokeAsync(() =>
             {
                 // A cancelled or superseded link must not be revived by an earlier notification.
-                if (revision == hostNotificationRevision) OnHostPlayheadChanged(sender, e);
+                if (revision == hostNotificationRevision) AcceptHostPlayheadChange(sender);
             }, DispatcherPriority.Background);
             return;
         }
+        // A direct UI seek supersedes older player events still waiting on the dispatcher.
+        Interlocked.Increment(ref hostNotificationRevision);
+        AcceptHostPlayheadChange(sender);
+    }
+
+    private void AcceptHostPlayheadChange(object? sender)
+    {
         if (closed || fileOperationInProgress || sender is not Timeline timeline ||
             observedTimelines is not { } pair ||
             (!ReferenceEquals(timeline, pair.Original) && !ReferenceEquals(timeline, pair.Current))) return;
