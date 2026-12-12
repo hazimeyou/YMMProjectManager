@@ -42,7 +42,7 @@ Gitの作業データ・コミット・追跡refは利用者のリポジトリ�
 
 ### Gitに載せるデータ
 
-製品方針として素材本体、素材入りYMMPX、資格情報、回復記録などをGitで公開しない。素材を扱う場合は、共有できるハッシュ・参照・メタデータを使う。Stageでは指定ファイルと公開前の候補tree、Commitではステージ済みtree、Pushでは到達履歴中のパス・blobを検査する。プロジェクト、素材メタデータ、ファイルの内容・種類、既知素材のSHA-256、予約パスや既知の記録構造を照合する。素材の改名や最新コミットでの削除だけでは検査を免れない。
+製品方針として素材本体、素材入りYMMPX、資格情報、回復記録などをGitで公開しない。素材を扱う場合は、共有できるハッシュ・参照・メタデータを使う。Stageでは指定ファイルと公開前の候補tree、Commitではステージ済みtreeと入力メッセージ、Pushでは送信先ブランチ名、到達履歴中のパス・blob・コミットのヘッダーと本文を検査する。プロジェクト、素材メタデータ、ファイルの内容・種類、既知素材のSHA-256、予約パスや既知の記録構造を照合する。素材の改名や最新コミットでの削除だけでは検査を免れない。
 
 シンボリックリンク・gitlink・不明なtreeエントリ、取得できない履歴、Windowsで曖昧なパス、検査上限超過は拒否する。実装内の検査上限は一覧4 MiB、個別オブジェクト4 MiB、対象合計128 MiB。既知素材と検査が扱う形式が対象。未知の変換・外部のGit操作を含む全漏えい経路の保証はない。 [公開検査](../../YMMProjectManager/Git/GitRepository.Publication.cs#L15) · [既知素材の取込](../../YMMProjectManager/Git/UI/ProjectListGitCommit.cs#L98) · [Gitの公開境界と回帰](../development/v0.5.0-r33-nonvm-development.md)
 
@@ -94,7 +94,7 @@ Gitの作業データ・コミット・追跡refは利用者のリポジトリ�
 
 旧目録のルートには `version`、`packageName`、`packageSha256`、`assets`、`missing` がある。`assets` の行は `archivePath`、`originalFileName`、`length`、`sha256`、`permission`。`missing` の行は `referencePath`、`originalFileName`、`length`、`sha256`、`permission` で、サイズとハッシュは対として省略できる。旧目録の欠落や改変を検出した場合、標準パッケージとして扱わずに停止する。 [旧目録の型と読込](../../YMMProjectManager/Ymmpx/YmmpxTransfer.cs#L31) · [旧形式検出](../../YMMProjectManager/Ymmpx/YmmpxPackageReader.cs#L119)
 
-展開では既存先への上書きを拒否し、出力の親・所有ID・再解析ポイント、危険なエントリ名・重複・参照先・圧縮エントリを検査する。ステージを検査後に非上書きで公開する。取消・異常で所有が不明なファイルや出力は診断のため保持する。制限の例はPF JSON 64 MiB、リンク・旧目録16 MiB、マーカー4 KiB、展開ZIP 100 GiB・100,000エントリ。新規標準作成は素材最大9,997件・1点50 GiB・合計100 GiBの制限を持つ。
+展開では既存先への上書きを拒否し、出力の親・所有ID・再解析ポイント、危険なエントリ名・重複・参照先・圧縮エントリを検査する。ステージを検査後に非上書きで公開する。標準展開でも素材の入力ストリームからSHA-256を計算し、公開前後に実体と内容を照合する。検証に失敗した出力は使用しない。取消・異常で所有が不明なファイルや出力は診断のため保持する。制限の例はPF JSON 64 MiB、リンク・旧目録16 MiB、マーカー4 KiB、展開ZIP 100 GiB・100,000エントリ。新規標準作成は素材最大9,997件・1点50 GiB・合計100 GiBの制限を持つ。
 
 標準パッケージからPM旧目録相当の許諾・同一性を推定しない。公式API単体で作った標準アーカイブの未解決相対参照は、合成試験では保持された。PMの不足一覧に表示される条件は、旧目録やPMが作成時に付けた不足参照といった収録情報による。実YMM4への導入・再起動・実データの互換性受入は未検証。 [読取・展開](../../YMMProjectManager/Ymmpx/YmmpxPackageReader.cs#L93) · [エントリ検査](../../YMMProjectManager/Ymmpx/YmmpxLibBridge.cs#L274) · [旧目録スキーマ](../../YMMProjectManager/Ymmpx/YmmpxTransfer.cs#L16) · [作成上限](../../YMMProjectManager/Ymmpx/YmmpxStandardPackage.cs#L15)
 

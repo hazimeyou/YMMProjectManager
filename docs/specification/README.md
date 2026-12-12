@@ -8,7 +8,7 @@
 | 調査対象 | `codex/ymmpm-v050-r34-vm-acceptance-preparation` の `3a231161f2d103debdda0679c03af0bfe1fe56e8` |
 | 回帰・候補DLLに使ったソース | `45fbcba2e8e88413ac7b30f97855439c63aa4bb0`。基準HEADの製品および既存のC#テストソースと同一 |
 | 正式対応方針 | Windows 11 x64、.NET 10 Windows Desktop、YMM4 Lite 4.57.0.1、ローカルストレージ |
-| 検証状態 | R34の隔離ビルドと合成回帰は完了。現候補の実YMM4・実GitHub認証は未受入。v0.5.0は `NOT_READY`、正式リリースは `RELEASE_NOT_READY` |
+| 検証状態 | 上表はR34の調査基準。以後の差分と固定候補は [R35レビュー](../development/v0.5.0-r35-review.md) を参照。実YMM4・実GitHub認証は未受入。v0.5.0は `NOT_READY`、正式リリースは `RELEASE_NOT_READY` |
 
 この版の根拠は、基準HEADのコードとXAML、README、設計記録、既存試験。文中の「利用可」は製品の操作経路が実装されている状態を指す。実環境での受入は合成試験から独立して評価する。旧フェーズの機能案・試験結果は、その対象コミットと条件を確認して参照する。[README](../../README.md) · [R32の仕様判断](../development/v0.5.0-r32-spec-integration.md) · [R34の検証記録](../development/v0.5.0-r34-results.md)
 
