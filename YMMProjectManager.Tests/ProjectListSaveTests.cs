@@ -46,6 +46,31 @@ internal static class ProjectListSaveTests
             NoTemps();
         }
 
+        await Program.RunNamedCaseAsync("Ambiguous claim cleanup preserves the original error and releases both list locks", async () =>
+        {
+            var list = Path.Combine(root, "claim.json");
+            var failure = new IOException("synthetic failure after draft claim");
+            var repository = new JsonProjectRepository(logger, list, afterDraftClaim: () =>
+            {
+                var claim = Directory.EnumerateFiles(list + ".recovery", "*.saving").Single();
+                var ready = claim[..(claim.IndexOf(".draft.json.", StringComparison.Ordinal) + ".draft.json".Length)];
+                File.Copy(claim, ready);
+                throw failure;
+            });
+            var baseline = await repository.LoadAsync();
+            var draft = await repository.WritePendingDraftAsync(baseline, baseline, [], null);
+            Exception? observed = null;
+            try { await repository.SaveReadyDraftAsync(baseline, draft); }
+            catch (Exception ex) { observed = ex; }
+
+            Check(!File.Exists(list) && File.Exists(draft) &&
+                Directory.EnumerateFiles(repository.RecoveryDirectory, "*.saving").Count() == 1,
+                "Ambiguous claims must remain available for inspection.");
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await repository.SaveAsync(baseline, timeout.Token);
+            Check(ReferenceEquals(observed, failure), "Claim cleanup masked the original error.");
+        });
+
         // T01/T09: new file, parse and reload from a different repository.
         await Save(Repo(), Store("new"));
         using (JsonDocument.Parse(await File.ReadAllTextAsync(path))) { }

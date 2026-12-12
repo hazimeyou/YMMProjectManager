@@ -78,6 +78,9 @@ public sealed partial class ProjectListViewModel
             await using var file = extracted is { } source ? YmmpxTransfer.OpenOrdinaryRead(source.Path) : null;
             if (extracted is { } original && await ProjectFileEvidence.ReadAsync(file!) != original.Identity)
                 throw new IOException("展開したPFが変更されたため、一覧に登録できません。");
+            using var retryFiles = HasUnsavedProjectList && savedBaseline is not null
+                ? await ProjectListRecoveryFiles.OpenForRetryAsync(store, savedBaseline, extracted?.Id, pendingAdditionEvidence)
+                : null;
             await saveSession.SaveEditsAsync(savedBaseline, store, pendingAdditionEvidence);
             projectListRevision = store.Revision;
             isProjectListLossless = store.IsRecoverySafe;

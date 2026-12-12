@@ -264,7 +264,21 @@ internal static class ProjectListRecoveryTests
             catch (IOException) { }
             if (!failedVm.HasUnsavedProjectList || failedVm.SelectedProject.ProjectId != failedManifest.ProjectId || (await failedRepo.LoadAsync()).Projects.Single().ProjectId is not null)
                 throw new Exception("association failure did not preserve both states");
-            failAssociation = false; await failedVm.RetryProjectListSaveAsync();
+            failAssociation = false;
+            await Program.RunNamedCaseAsync("Ordinary retry refuses a PF edited after a failed legacy association", async () =>
+            {
+                var committed = await File.ReadAllBytesAsync(failedPath);
+                var approved = await File.ReadAllBytesAsync(project);
+                await File.WriteAllTextAsync(project, """{"changed":true}""");
+                timer.Start();
+                try { await failedVm.RetryProjectListSaveAsync(); }
+                finally { timer.Stop(); }
+                if (!failedVm.HasUnsavedProjectList || !(await File.ReadAllBytesAsync(failedPath)).SequenceEqual(committed) ||
+                    await File.ReadAllTextAsync(project) != """{"changed":true}""")
+                    throw new Exception("Retry associated a different PF with the approved legacy identity.");
+                await File.WriteAllBytesAsync(project, approved);
+            });
+            await failedVm.RetryProjectListSaveAsync();
             if (failedVm.HasUnsavedProjectList || (await failedRepo.LoadAsync()).Projects.Single().ProjectId != failedManifest.ProjectId) throw new Exception("association retry failed");
             //CSJ,variable=conflictPath,競合パス
             var conflictPath = Path.Combine(root, "associate-conflict.json");
@@ -416,6 +430,45 @@ internal static class ProjectListRecoveryTests
             if (moved.ProjectId != moveId || moved.FullPath != movedPath || moved.FileIdentity != replacementFile ||
                 moved.LinkedYmmpFiles.All(link => link.FilePath != movedPath))
                 throw new Exception("explicit relocation did not preserve identity and update the main link");
+            await Program.RunNamedCaseAsync("Relocation retry refuses identical PF bytes with a different file identity", async () =>
+            {
+                var moveList = Path.Combine(root, "retry-move-list.json");
+                var interruptMove = false;
+                var retryRepo = new JsonProjectRepository(logger, moveList, beforeReceipt: () =>
+                {
+                    if (interruptMove) throw new IOException("synthetic relocation failure");
+                });
+                var initial = await retryRepo.LoadAsync();
+                initial.Projects.Add(Entry(originalPath, moveId));
+                await retryRepo.SaveAsync(initial);
+                var retryVm = new ProjectListViewModel(logger, retryRepo);
+                await retryVm.InitializeAsync();
+                var committed = await File.ReadAllBytesAsync(moveList);
+                interruptMove = true;
+                try
+                {
+                    await retryVm.ApplyProjectRelocationAsync(retryVm.Projects.Single(), movedPath, replacementFile);
+                    throw new Exception("Relocation failure not propagated.");
+                }
+                catch (IOException ex) when (ex.Message == "synthetic relocation failure") { }
+                finally { interruptMove = false; }
+
+                var retained = Path.Combine(root, "retained-move.ymmp");
+                File.Move(movedPath, retained);
+                File.Copy(retained, movedPath);
+                timer.Start();
+                try { await retryVm.RetryProjectListSaveAsync(); }
+                finally { timer.Stop(); }
+                if (!retryVm.HasUnsavedProjectList || !(await File.ReadAllBytesAsync(moveList)).SequenceEqual(committed))
+                    throw new Exception("Retry applied a relocation with a substituted PF.");
+                File.Move(movedPath, Path.Combine(root, "unapproved-copy.ymmp"));
+                File.Move(retained, movedPath);
+                await retryVm.RetryProjectListSaveAsync();
+                var saved = (await retryRepo.LoadAsync()).Projects.Single();
+                if (retryVm.HasUnsavedProjectList || saved.ProjectId != moveId || saved.FullPath != movedPath ||
+                    saved.FileIdentity != replacementFile)
+                    throw new Exception("Restoring the verified PF did not allow a safe retry.");
+            });
             var independentCopy = Path.Combine(root, "independent-copy.ymmp");
             File.Copy(movedPath, independentCopy);
             await moveVm.AddProjectsAsync([independentCopy]);

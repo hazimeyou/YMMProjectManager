@@ -82,6 +82,22 @@ internal static class AssetManifestTests
         var extra = Path.Combine(root, "unknown.json");
         await File.WriteAllTextAsync(extra, JsonSerializer.Serialize(initial).Insert(1, "\"UnknownProperty\":true,"));
         try { await AssetManifestStore.LoadAsync(extra); throw new Exception("unknown field accepted"); } catch (JsonException) { }
+        await Program.RunNamedCaseAsync("Standalone legacy metadata rejects duplicate identity and asset hash fields", async () =>
+        {
+            var json = JsonSerializer.Serialize(initial);
+            var duplicate = Path.Combine(root, "duplicate.json");
+            foreach (var ambiguous in new[]
+            {
+                json.Insert(1, $"\"ProjectId\":\"{Guid.NewGuid()}\","),
+                json.Replace("\"Sha256\":", $"\"Sha256\":\"{new string('B', 64)}\",\"Sha256\":", StringComparison.Ordinal),
+            })
+            {
+                await File.WriteAllTextAsync(duplicate, ambiguous);
+                try { await AssetManifestStore.LoadAsync(duplicate); throw new Exception("Duplicate metadata accepted."); }
+                catch (JsonException) { }
+                if (await File.ReadAllTextAsync(duplicate) != ambiguous) throw new Exception("Rejected metadata was changed.");
+            }
+        });
         var racePath = Path.Combine(root, "race.json");
         //CSJ,method=Save,保存する
         async Task<bool> Save(AssetManifest value) { try { await AssetManifestStore.SaveNewAsync(racePath, value); return true; } catch (IOException) { return false; } }

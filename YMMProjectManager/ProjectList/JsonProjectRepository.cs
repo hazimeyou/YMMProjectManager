@@ -669,33 +669,39 @@ public sealed class JsonProjectRepository : IProjectRepository
         }
         finally
         {
-            if (claim is not null)
+            try
             {
-                try
-                {
-                    if (committed) drafts.Retire(claim, claimed: true);
-                    else if (!publicationAttempted && !replacement.IsPending()) drafts.ReleaseUnpublishedClaim(claim);
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    logger.Error(ex, "A project list draft needs reconciliation.");
-                }
-            }
-            if (candidate is not null)
-            {
-                try
+                if (claim is not null)
                 {
                     try
                     {
-                        if (!committed && !replacement.IsPending())
-                            OwnedFilePublication.TryDeleteOpenedPath(candidate.SafeFileHandle);
+                        if (committed) drafts.Retire(claim, claimed: true);
+                        else if (!publicationAttempted && !replacement.IsPending()) drafts.ReleaseUnpublishedClaim(claim);
                     }
-                    finally { await candidate.DisposeAsync().ConfigureAwait(false); }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+                    {
+                        logger.Error(ex, "A project list draft needs reconciliation.");
+                    }
                 }
-                catch (Exception ex) { logger.Error(ex, "Failed to close project list temporary file."); }
+                if (candidate is not null)
+                {
+                    try
+                    {
+                        try
+                        {
+                            if (!committed && !replacement.IsPending())
+                                OwnedFilePublication.TryDeleteOpenedPath(candidate.SafeFileHandle);
+                        }
+                        finally { await candidate.DisposeAsync().ConfigureAwait(false); }
+                    }
+                    catch (Exception ex) { logger.Error(ex, "Failed to close project list temporary file."); }
+                }
             }
-            processLock?.Dispose();
-            SaveGate.Release();
+            finally
+            {
+                try { processLock?.Dispose(); }
+                finally { SaveGate.Release(); }
+            }
         }
     }
 

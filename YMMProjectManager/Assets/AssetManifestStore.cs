@@ -112,7 +112,11 @@ public static class AssetManifestStore
         if (bytes.Length > 4 * 1024 * 1024) throw new InvalidDataException("Asset metadata is too large.");
         if (bytes.StartsWith(new byte[] { 0xEF, 0xBB, 0xBF })) bytes = bytes[3..];
         //CSJ,variable=options,オプション
-        var options = new JsonSerializerOptions { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow };
+        var options = new JsonSerializerOptions
+        {
+            UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+            AllowDuplicateProperties = false,
+        };
         //CSJ,variable=manifest,目録
         var manifest = JsonSerializer.Deserialize<AssetManifest>(bytes, options)
             ?? throw new InvalidDataException("Asset metadata is empty.");
