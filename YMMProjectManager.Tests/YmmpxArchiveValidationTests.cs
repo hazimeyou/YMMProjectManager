@@ -126,14 +126,43 @@ internal static class YmmpxArchiveValidationTests
             await ReadHashAsync(path) != originalHash)
             throw new Exception("interrupted extraction left output or modified the archive");
 
-        //CSJ,variable=missingInternal,欠落内部
-        var missingInternal = Path.Combine(root, "missing-internal.ymmpx");
-        WriteCurrentPackage(missingInternal, """{"Items":[{"FilePath":".\\resources\\missing.txt"}]}""");
-        //CSJ,variable=missingOutput,欠落出力
-        var missingOutput = Path.Combine(root, "missing-internal-output");
-        if ((await bridge.ExtractPackageAsync(missingInternal, missingOutput, CancellationToken.None)).Success ||
-            Directory.Exists(missingOutput) || Directory.EnumerateDirectories(root, ".ymmpx-*").Any())
-            throw new Exception("missing internal resource was accepted");
+        foreach (var key in new[] { "FilePath", "filePath", "EnableLayersFilePath", "enableLayersFilePath" })
+        {
+            await Program.RunNamedCaseAsync($"Missing internal {key} prevents YMMPX publication", async () =>
+            {
+                var missingInternal = Path.Combine(root, "missing-internal.ymmpx");
+                WriteCurrentPackage(missingInternal, $$"""{"Items":[{"{{key}}":".\\resources\\missing.txt"}]}""");
+                var missingOutput = Path.Combine(root, "missing-internal-output");
+                if ((await bridge.ExtractPackageAsync(missingInternal, missingOutput, CancellationToken.None)).Success ||
+                    Directory.Exists(missingOutput) || Directory.EnumerateDirectories(root, ".ymmpx-*").Any())
+                    throw new Exception($"Missing internal resource was accepted for {key}.");
+            });
+        }
+        await Program.RunNamedCaseAsync("Standard YMMPX refuses an in-place change to a staged asset", async () =>
+        {
+            var archive = Path.Combine(root, "changed-asset.ymmpx");
+            WriteCurrentPackage(archive, """{"Items":[{"FilePath":"resources/clip.txt"}]}""", resourceFirst: true);
+            var archiveHash = await ReadHashAsync(archive);
+            var output = Path.Combine(root, "changed-asset-output");
+            var writes = 0;
+            var edited = false;
+            var extraction = await bridge.ExtractPackageAsync(archive, output, CancellationToken.None, new InlineProgress(() =>
+            {
+                if (++writes != 4) return;
+                var stage = Directory.EnumerateDirectories(root, ".ymmpx-*").Single();
+                using var resource = File.Open(Path.Combine(stage, "resources", "clip.txt"), FileMode.Open, FileAccess.Write);
+                resource.WriteByte((byte)'X');
+                edited = true;
+            }));
+            if (!edited || extraction.Success || Directory.Exists(output) ||
+                Directory.EnumerateDirectories(root, ".ymmpx-*").Any() || await ReadHashAsync(archive) != archiveHash)
+                throw new InvalidOperationException("Modified staged material was accepted or extraction left partial output.");
+            var retry = await bridge.ExtractPackageAsync(archive, output, CancellationToken.None);
+            var restored = Path.Combine(output, "resources", "clip.txt");
+            if (!retry.Success || await File.ReadAllTextAsync(restored) != "synthetic asset")
+                throw new InvalidOperationException("A clean retry did not restore the original material.");
+            using var exclusive = File.Open(restored, FileMode.Open, FileAccess.Read, FileShare.None);
+        });
         await VerifyReparseParentRejectedAsync(bridge, path, root);
         await Program.RunNamedCaseAsync("Interrupted nested extraction preserves unowned staging data",
             () => VerifyNestedCleanupAsync(bridge, root));
@@ -204,15 +233,17 @@ internal static class YmmpxArchiveValidationTests
     }
 
     //CSJ,method=WriteCurrentPackage,現在のパッケージを書き込む
-    private static void WriteCurrentPackage(string path, string projectJson, string resourceName = "resources/clip.txt")
+    private static void WriteCurrentPackage(string path, string projectJson, string resourceName = "resources/clip.txt",
+        bool resourceFirst = false)
     {
         //CSJ,variable=stream,ストリーム
         using var stream = new FileStream(path, FileMode.Create, FileAccess.Write);
         using var zip = new ZipArchive(stream, ZipArchiveMode.Create);
         Write("_ymmpx_project_path.txt", "project.ymmp");
         Write("links.json", System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, string> { [resourceName] = resourceName }));
+        if (resourceFirst) Write(resourceName, "synthetic asset");
         Write("project.ymmp", projectJson);
-        Write(resourceName, "synthetic asset");
+        if (!resourceFirst) Write(resourceName, "synthetic asset");
 
         //CSJ,method=Write,書き込む
         void Write(string name, string content)

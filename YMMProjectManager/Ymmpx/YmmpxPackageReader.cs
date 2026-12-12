@@ -171,24 +171,23 @@ internal static class YmmpxPackageReader
                 var target = Path.Combine(staging, restoredNames.GetValueOrDefault(name, name).Replace('/', Path.DirectorySeparatorChar));
                 EnsureParents(Path.GetDirectoryName(target)!);
                 RequireOrdinaryDirectory(Path.GetDirectoryName(target)!);
-                await using var output = OwnedFilePublication.CreateOwnedOutputFile(target,
-                    readBack: name == package.ProjectName || transfer is not null);
+                await using var output = OwnedFilePublication.CreateOwnedOutputFile(target, readBack: name == package.ProjectName);
                 files.Add(new OwnedPath(target, ReadIdentity(output.SafeFileHandle)));
                 if (name == package.ProjectName)
                 {
                     await JsonSerializer.SerializeAsync(output, package.Project, cancellationToken: token).ConfigureAwait(false);
+                    restoredIdentity = await ReadOwnedOutputEvidenceAsync(output, token).ConfigureAwait(false);
+                    verifiedStagedFiles.Add(target, restoredIdentity);
                 }
                 else
                 {
+                    // Bind the expected digest to the actual archive bytes. The file ID alone
+                    // cannot detect an in-place edit after this writer closes.
                     await using var input = entry.Open();
-                    await CopyEntryAsync(input, output, entry.Length, entry.Crc32, token).ConfigureAwait(false);
-                }
-                if (name == package.ProjectName || transfer is not null)
-                {
-                    //CSJ,variable=evidence,証跡
-                    var evidence = await ReadOwnedOutputEvidenceAsync(output, token).ConfigureAwait(false);
-                    verifiedStagedFiles.Add(target, evidence);
-                    if (name == package.ProjectName) restoredIdentity = evidence;
+                    using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                    await CopyEntryAsync(input, output, entry.Length, entry.Crc32, token, digest).ConfigureAwait(false);
+                    var (volume, id) = ProjectFileEvidence.ReadPhysicalIdentity(output);
+                    verifiedStagedFiles.Add(target, new ProjectFileIdentity(volume, id, Convert.ToHexString(digest.GetHashAndReset())));
                 }
                 progress?.Report((double)files.Count / package.Files.Count * 0.99);
             }
@@ -349,15 +348,12 @@ internal static class YmmpxPackageReader
             // NTFS requires child handles closed for rename. Reopen the published set, holding
             // each verified file and its ordinary parent until every comparison completes.
             using var heldDirectories = new DirectoryFence(enforceShare: true);
-            if (transfer is not null)
-                //CSJ,variable=directory,ディレクトリ
-                foreach (var directory in directories)
-                {
-                    //CSJ,variable=path,パス
-                    var path = Path.Combine(final, Path.GetRelativePath(staging, directory.Path));
-                    if (ReadIdentity(heldDirectories.Add(path)) != directory.Identity)
-                        throw new IOException("公開後の展開フォルダーが変更されました。");
-                }
+            foreach (var directory in directories)
+            {
+                var path = Path.Combine(final, Path.GetRelativePath(staging, directory.Path));
+                if (ReadIdentity(heldDirectories.Add(path)) != directory.Identity)
+                    throw new IOException("公開後の展開フォルダーが変更されました。");
+            }
 
             var heldFiles = new List<FileStream>(verifiedStagedFiles.Count);
             try
@@ -684,7 +680,7 @@ internal static class YmmpxPackageReader
             foreach (var property in element.EnumerateObject())
             {
                 if (!names.Add(property.Name)) throw new InvalidDataException("プロジェクトに重複した JSON 名があります。");
-                if (property.Name == "FilePath" && property.Value.ValueKind == JsonValueKind.String &&
+                if (YmmpxTransfer.IsReferenceProperty(property.Name) && property.Value.ValueKind == JsonValueKind.String &&
                     TryGetInternalPath(property.Value.GetString()!, out var path) &&
                     !resources.Contains(path))
                     throw new InvalidDataException("プロジェクトの同梱素材が不足しています。");
